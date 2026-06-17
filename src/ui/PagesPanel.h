@@ -69,6 +69,12 @@ public:
      */
     void setDeleteButtonEnabled(bool enabled);
 
+    /**
+     * @brief Mark whether a page appears to need OCR (no usable embedded text).
+     * Updates the row display (e.g. adds an indicator).
+     */
+    void setPageNeedsOcr(const QString& pageId, bool needsOcr);
+
 signals:
     /**
      * @brief Emitted when a page is selected.
@@ -88,10 +94,15 @@ private slots:
     void onDeleteButtonClicked();
 
 private:
+    void updateItemDisplay(const QString& pageId);
+
     QListWidget* m_listWidget;
     QPushButton* m_deleteButton;
     QMap<QString, QListWidgetItem*> m_idToItem;
     QMap<QListWidgetItem*, QString> m_itemToId;
+    QMap<QString, QString> m_pageBaseNames;  // pageId -> original display name
+    QMap<QString, QString> m_pageBaseTooltips; // pageId -> original tooltip
+    QMap<QString, bool> m_pageNeedsOcr;      // pageId -> needs OCR indicator
 };
 
 #endif // PAGESPANEL_H

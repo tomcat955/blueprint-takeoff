@@ -13,7 +13,8 @@
 enum class MeasurementType
 {
     Line,       // Simple two-point line
-    Polyline    // Multi-point connected line
+    Polyline,   // Multi-point connected line
+    Area        // Closed polygon (m_lengthInches stores area in sq in)
 };
 
 /**

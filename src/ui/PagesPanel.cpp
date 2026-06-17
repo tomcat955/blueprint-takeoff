@@ -5,6 +5,8 @@
 #include <QLabel>
 #include <QMenu>
 #include <QAction>
+#include <QBrush>
+#include <QColor>
 
 PagesPanel::PagesPanel(QWidget* parent)
     : QWidget(parent)
@@ -41,12 +43,16 @@ PagesPanel::PagesPanel(QWidget* parent)
 
 void PagesPanel::addPage(const Page& page)
 {
-    QListWidgetItem* item = new QListWidgetItem(page.listDisplayString());
+    QString baseName = page.listDisplayString();
+    QListWidgetItem* item = new QListWidgetItem(baseName);
     item->setToolTip(page.sourcePath());
     
     m_listWidget->addItem(item);
     m_idToItem[page.id()] = item;
     m_itemToId[item] = page.id();
+    m_pageBaseNames[page.id()] = baseName;
+    m_pageBaseTooltips[page.id()] = page.sourcePath();
+    m_pageNeedsOcr[page.id()] = false;
 
     // Select the first page automatically
     if (m_listWidget->count() == 1) {
@@ -65,6 +71,9 @@ void PagesPanel::removePage(const QString& pageId)
     
     m_idToItem.remove(pageId);
     m_itemToId.remove(item);
+    m_pageBaseNames.remove(pageId);
+    m_pageBaseTooltips.remove(pageId);
+    m_pageNeedsOcr.remove(pageId);
     
     if (row >= 0) {
         delete m_listWidget->takeItem(row);
@@ -76,6 +85,9 @@ void PagesPanel::clearPages()
     m_listWidget->clear();
     m_idToItem.clear();
     m_itemToId.clear();
+    m_pageBaseNames.clear();
+    m_pageBaseTooltips.clear();
+    m_pageNeedsOcr.clear();
     m_deleteButton->setEnabled(false);
 }
 
@@ -85,9 +97,24 @@ void PagesPanel::updatePage(const Page& page)
         return;
     }
 
+    QString baseName = page.listDisplayString();
+    m_pageBaseNames[page.id()] = baseName;
+    
+    updateItemDisplay(page.id());
+    
     QListWidgetItem* item = m_idToItem[page.id()];
-    item->setText(page.listDisplayString());
     item->setToolTip(page.sourcePath());
+    m_pageBaseTooltips[page.id()] = page.sourcePath();
+}
+
+void PagesPanel::setPageNeedsOcr(const QString& pageId, bool needsOcr)
+{
+    if (!m_idToItem.contains(pageId)) {
+        return;
+    }
+
+    m_pageNeedsOcr[pageId] = needsOcr;
+    updateItemDisplay(pageId);
 }
 
 void PagesPanel::selectPage(const QString& pageId)
@@ -151,6 +178,27 @@ void PagesPanel::onContextMenu(const QPoint& pos)
     QAction* selected = menu.exec(m_listWidget->mapToGlobal(pos));
     if (selected == deleteAction) {
         emit pageDeleteRequested(pageId);
+    }
+}
+
+void PagesPanel::updateItemDisplay(const QString& pageId)
+{
+    if (!m_idToItem.contains(pageId)) {
+        return;
+    }
+
+    QListWidgetItem* item = m_idToItem[pageId];
+    QString baseName = m_pageBaseNames.value(pageId, item->text());
+    bool needsOcr = m_pageNeedsOcr.value(pageId, false);
+    item->setText(needsOcr ? (baseName + " [OCR]") : baseName);
+
+    QString baseTip = m_pageBaseTooltips.value(pageId, item->toolTip());
+    if (needsOcr) {
+        item->setForeground(QBrush(QColor("#856404"))); // subtle amber/brown
+        item->setToolTip(baseTip + "\n\nThis page appears scanned (no selectable text).");
+    } else {
+        item->setForeground(QBrush()); // default
+        item->setToolTip(baseTip);
     }
 }
 

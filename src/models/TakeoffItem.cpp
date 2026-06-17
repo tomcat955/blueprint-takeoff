@@ -16,7 +16,21 @@ TakeoffItem::TakeoffItem(Kind kind, const QVector<QPointF>& points, double lengt
     , m_lengthInches(lengthInches)
     , m_qty(1)
     , m_shapeId(-1)
+    , m_measuredLengthIn(lengthInches)  // Store measured length explicitly
+    , m_ocrLengthIn(-1.0)
+    , m_ocrConfidence(0.0)
+    , m_lengthSource(LengthSource::Measured)
 {
+}
+
+double TakeoffItem::getLengthForPricing() const
+{
+    // Use OCR length if source is OCR and OCR length is valid
+    if (m_lengthSource == LengthSource::OCR && m_ocrLengthIn > 0) {
+        return m_ocrLengthIn;
+    }
+    // Fall back to measured length (use m_measuredLengthIn if set, else m_lengthInches)
+    return m_measuredLengthIn > 0 ? m_measuredLengthIn : m_lengthInches;
 }
 
 double TakeoffItem::weightLb(double wLbPerFt) const
@@ -38,7 +52,7 @@ QString TakeoffItem::displayString() const
         result += QString(" - %1").arg(m_designation);
     }
     
-    result += QString(" (%.2f ft").arg(lengthFeet());
+    result += QString(" (%1 ft").arg(lengthFeet(), 0, 'f', 2);
     
     if (m_qty > 1) {
         result += QString(" x%1").arg(m_qty);
@@ -54,6 +68,7 @@ QString TakeoffItem::kindString() const
     switch (m_kind) {
         case Line: return "Line";
         case Polyline: return "Polyline";
+        case Area: return "Area";
         default: return "Unknown";
     }
 }

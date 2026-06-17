@@ -1,0 +1,63 @@
+{
+  "id": "steel_fab_v1",
+  "name": "Steel Fabrication - Handrails & Guardrails",
+  "version": 1,
+  "primaryKeywords": [
+    "HANDRAIL",
+    "HAND RAIL",
+    "GUARDRAIL",
+    "GUARD RAIL",
+    "RAILING",
+    "STAIR RAIL",
+    "PIPE RAIL",
+    "GRAB BAR"
+  ],
+  "secondaryKeywords": [
+    "SCHEDULE",
+    "DETAIL",
+    "TYP",
+    "SEE",
+    "ELEVATION",
+    "SECTION",
+    "FIELD VERIFY",
+    "NEW",
+    "PROVIDE",
+    "INSTALL"
+  ],
+  "excludeKeywords": [
+    "MILLWORK",
+    "CASEWORK",
+    "CABINET",
+    "HVAC",
+    "DUCT",
+    "PANELBOARD",
+    "PLUMBING",
+    "ELECTRICAL"
+  ],
+  "synonyms": {
+    "HR": "HANDRAIL",
+    "GR": "GUARDRAIL"
+  },
+  "weights": {
+    "primaryKeyword": 10,
+    "secondaryKeyword": 4,
+    "excludePenalty": -12,
+    "nearDimension": 6,
+    "nearDetailRef": 6,
+    "scheduleRegion": 8,
+    "repeatBonus": 2
+  },
+  "dimensionPattern": "\\b\\d+['\u2032]\\s*-?\\s*\\d+[\"\u2033]\\b",
+  "detailRefPattern": "\\b\\d+/[A-Z]-?\\d+\\b"
+}
+
+
+
+
+
+
+
+
+
+
+

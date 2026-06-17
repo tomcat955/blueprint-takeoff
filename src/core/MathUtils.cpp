@@ -21,3 +21,13 @@ double MathUtils::polylineLength(const QVector<QPointF>& points)
     return totalLength;
 }
 
+
+
+
+
+
+
+
+
+
+

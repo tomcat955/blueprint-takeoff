@@ -1,0 +1,21 @@
+# Core requirements
+numpy>=1.20.0
+scikit-learn>=1.0.0
+
+# Optional: for MLP models
+# torch>=1.10.0
+
+# Optional: for ONNX export
+# onnx>=1.10.0
+# skl2onnx>=1.10.0
+
+
+
+
+
+
+
+
+
+
+

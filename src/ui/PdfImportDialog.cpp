@@ -152,3 +152,13 @@ int PdfImportDialog::totalPages() const
     return m_totalPages;
 }
 
+
+
+
+
+
+
+
+
+
+

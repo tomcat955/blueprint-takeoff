@@ -1,0 +1,27 @@
+========================================
+         ZOOM TEST REPORT
+========================================
+
+[FAIL] Small rect (word)
+  Zoom incorrect: expected scale ~4.00, got 4.00
+  Input: 500,500 50x20
+  Scale: expected=4, actual=4
+
+[FAIL] Medium rect (line)
+  Zoom incorrect: expected scale ~0.97, got 0.97
+  Input: 200,300 300x25
+  Scale: expected=0.968333, actual=0.968333
+
+[FAIL] Large rect (paragraph)
+  Zoom incorrect: expected scale ~0.50, got 0.50
+  Input: 100,100 600x200
+  Scale: expected=0.5, actual=0.5
+
+[FAIL] Tiny rect (character)
+  Zoom incorrect: expected scale ~4.00, got 4.00
+  Input: 800,600 10x15
+  Scale: expected=4, actual=4
+
+========================================
+SUMMARY: 0 passed, 4 failed
+========================================

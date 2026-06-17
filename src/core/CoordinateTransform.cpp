@@ -34,3 +34,13 @@ double CoordinateTransform::inchesToPixels(double inches) const
     return inches * m_pixelsPerInch;
 }
 
+
+
+
+
+
+
+
+
+
+

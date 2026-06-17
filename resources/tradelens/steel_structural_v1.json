@@ -1,0 +1,130 @@
+{
+  "id": "steel_structural_v1",
+  "name": "Steel Fabrication - Structural Steel",
+  "version": 1,
+  "primaryKeywords": [
+    "STRUCTURAL STEEL",
+    "STEEL",
+    "FRAMING",
+    "BEAM",
+    "GIRDER",
+    "JOIST",
+    "JOISTS",
+    "COLUMN",
+    "POST",
+    "BRACE",
+    "BRACING",
+    "KNEE BRACE",
+    "HSS",
+    "TUBE",
+    "PIPE",
+    "WIDE FLANGE",
+    "WF",
+    "CHANNEL",
+    "C-CHANNEL",
+    "MC",
+    "ANGLE",
+    "PLATE",
+    "PL",
+    "GUSSET",
+    "STIFFENER",
+    "CLIP ANGLE",
+    "BASE PLATE",
+    "CAP PLATE",
+    "EMBED",
+    "EMBEDS",
+    "EMBED PLATE",
+    "CONNECTION",
+    "CONN.",
+    "BOLTS",
+    "ANCHOR BOLT",
+    "A.B.",
+    "A.B",
+    "SHEAR TAB",
+    "WELD",
+    "CJP",
+    "PJP"
+  ],
+  "secondaryKeywords": [
+    "SCHEDULE",
+    "MEMBER SCHEDULE",
+    "STEEL SCHEDULE",
+    "BEAM SCHEDULE",
+    "COLUMN SCHEDULE",
+    "DETAIL",
+    "TYP",
+    "SEE",
+    "SECTION",
+    "ELEVATION",
+    "NOTES",
+    "GENERAL NOTES",
+    "SHOP",
+    "FIELD",
+    "GALV",
+    "GALVANIZE",
+    "PAINT",
+    "SHOP DRAWINGS",
+    "SUBMITTAL",
+    "EXISTING",
+    "NEW",
+    "VERIFY",
+    "FIELD VERIFY"
+  ],
+  "excludeKeywords": [
+    "MILLWORK",
+    "CASEWORK",
+    "CABINET",
+    "HVAC",
+    "DUCT",
+    "PLUMBING",
+    "ELECTRICAL",
+    "PANELBOARD",
+    "GLAZING",
+    "CURTAIN WALL"
+  ],
+  "synonyms": {
+    "W/F": "WIDE FLANGE",
+    "WF": "WIDE FLANGE",
+    "TS": "TUBE STEEL",
+    "PL": "PLATE",
+    "AB": "ANCHOR BOLT",
+    "A.B.": "ANCHOR BOLT",
+    "CONN": "CONNECTION",
+    "CONN.": "CONNECTION"
+  },
+  "weights": {
+    "primaryKeyword": 9,
+    "secondaryKeyword": 3,
+    "excludePenalty": -10,
+    "nearDimension": 5,
+    "nearDetailRef": 7,
+    "scheduleRegion": 9,
+    "repeatBonus": 2,
+    "patternMatch": 8
+  },
+  "dimensionPattern": "\\b\\d+['\u2032]\\s*-?\\s*\\d+[\"\u2033]\\b",
+  "detailRefPattern": "\\b\\d+/[A-Z]-?\\d+\\b",
+  "memberPatterns": {
+    "wShape": "\\bW\\s*\\d+\\s*[xX]\\s*\\d+(\\.\\d+)?\\b",
+    "hss": "\\bHSS\\s*\\d+\\s*[xX]\\s*\\d+\\s*[xX]\\s*\\d+(\\/\\d+|\\.\\d+)?\\b",
+    "angle": "\\bL\\s*\\d+\\s*[xX]\\s*\\d+\\s*[xX]\\s*\\d+(\\/\\d+|\\.\\d+)?\\b",
+    "channel": "\\b(MC|C)\\s*\\d+\\s*[xX]\\s*\\d+(\\.\\d+)?\\b",
+    "plate": "\\b(PL\\s*)?\\d+(\\/\\d+|\\.\\d+)?\\s*(\"|IN)?\\s*[xX]\\s*\\d+(\\/\\d+|\\.\\d+)?\\b"
+  },
+  "sheetPriority": {
+    "S": 1.2,
+    "A": 0.8,
+    "M": 1.0
+  }
+}
+
+
+
+
+
+
+
+
+
+
+

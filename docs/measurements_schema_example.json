@@ -1,0 +1,169 @@
+{
+  "pdf_path": "example_drawing.pdf",
+  "generated_at": "2025-12-31T19:45:00",
+  "context_radius": 200.0,
+  "total_measurements": 5,
+  "summary": {
+    "length": 2,
+    "spacing": 1,
+    "diameter": 1,
+    "radius": 1,
+    "text_targets": 3,
+    "path_targets": 2,
+    "anchored": 2
+  },
+  "measurements": [
+    {
+      "page_index": 0,
+      "dim_token_id": 42,
+      "dim_text": "11'-2\"",
+      "parsed_inches": 134.0,
+      "measurement_type": "LENGTH",
+      "target_type": "path",
+      "target_path_id": 156,
+      "anchored": true,
+      "anchor_quality": 0.92,
+      "confidence": 0.95,
+      "source": "ml",
+      "needs_review": false,
+      "flags": {
+        "typical": true,
+        "oc": false
+      },
+      "context": {
+        "radius": 200.0,
+        "matched_keywords": ["TYP"],
+        "typical": true,
+        "oc": false,
+        "nearby_tokens": [
+          {"token_id": 45, "text": "TYP", "distance_center": 34.1},
+          {"token_id": 48, "text": "STEEL", "distance_center": 78.5}
+        ]
+      },
+      "provenance": {
+        "dim_bbox": {"x": 100.5, "y": 200.3, "w": 45.2, "h": 12.8}
+      }
+    },
+    {
+      "page_index": 0,
+      "dim_token_id": 58,
+      "dim_text": "48\"",
+      "parsed_inches": 48.0,
+      "measurement_type": "SPACING",
+      "target_type": "text",
+      "target_token_id": 61,
+      "target_text": "STUD",
+      "anchored": false,
+      "confidence": 0.88,
+      "source": "ml",
+      "needs_review": false,
+      "flags": {
+        "typical": false,
+        "oc": true
+      },
+      "context": {
+        "radius": 200.0,
+        "matched_keywords": ["O.C."],
+        "typical": false,
+        "oc": true,
+        "nearby_tokens": [
+          {"token_id": 60, "text": "O.C.", "distance_center": 25.0},
+          {"token_id": 61, "text": "STUD", "distance_center": 45.2}
+        ]
+      },
+      "provenance": {
+        "dim_bbox": {"x": 300.0, "y": 150.0, "w": 30.0, "h": 12.0}
+      },
+      "note": "Text target - not geometrically anchored to drawing geometry"
+    },
+    {
+      "page_index": 1,
+      "dim_token_id": 103,
+      "dim_text": "Ø3/4\"",
+      "parsed_inches": 0.75,
+      "measurement_type": "DIAMETER",
+      "target_type": "path",
+      "target_path_id": 234,
+      "anchored": true,
+      "anchor_quality": 0.85,
+      "confidence": 1.0,
+      "source": "manual",
+      "needs_review": false,
+      "flags": {
+        "typical": false,
+        "oc": false
+      },
+      "context": {
+        "radius": 200.0,
+        "matched_keywords": [],
+        "typical": false,
+        "oc": false,
+        "nearby_tokens": [
+          {"token_id": 106, "text": "BOLT", "distance_center": 55.0}
+        ]
+      },
+      "provenance": {
+        "dim_bbox": {"x": 450.0, "y": 300.0, "w": 35.0, "h": 12.0}
+      }
+    },
+    {
+      "page_index": 1,
+      "dim_token_id": 115,
+      "dim_text": "R1-1/4\"",
+      "parsed_inches": 1.25,
+      "measurement_type": "RADIUS",
+      "target_type": "text",
+      "target_token_id": 118,
+      "anchored": false,
+      "confidence": 0.91,
+      "source": "ml",
+      "needs_review": false,
+      "flags": {
+        "typical": false,
+        "oc": false
+      },
+      "context": {
+        "radius": 200.0,
+        "matched_keywords": [],
+        "typical": false,
+        "oc": false,
+        "nearby_tokens": []
+      },
+      "provenance": {
+        "dim_bbox": {"x": 500.0, "y": 400.0, "w": 40.0, "h": 12.0}
+      },
+      "note": "Text target - not geometrically anchored to drawing geometry"
+    },
+    {
+      "page_index": 2,
+      "dim_token_id": 201,
+      "dim_text": "4'-0\" TYP",
+      "parsed_inches": 48.0,
+      "measurement_type": "LENGTH",
+      "target_type": "text",
+      "target_token_id": 205,
+      "anchored": false,
+      "confidence": 0.95,
+      "source": "ml",
+      "needs_review": false,
+      "flags": {
+        "typical": true,
+        "oc": false
+      },
+      "context": {
+        "radius": 200.0,
+        "matched_keywords": ["TYP"],
+        "typical": true,
+        "oc": false,
+        "nearby_tokens": [
+          {"token_id": 203, "text": "EQUAL", "distance_center": 40.0},
+          {"token_id": 208, "text": "VIF", "distance_center": 120.0}
+        ]
+      },
+      "provenance": {
+        "dim_bbox": {"x": 200.0, "y": 500.0, "w": 55.0, "h": 12.0}
+      },
+      "note": "Text target - not geometrically anchored to drawing geometry"
+    }
+  ]
+}

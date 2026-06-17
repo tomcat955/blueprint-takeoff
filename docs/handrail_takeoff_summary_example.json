@@ -1,0 +1,42 @@
+{
+  "pdf_path": "example_handrail_drawings.pdf",
+  "generated_at": "2025-12-31T21:00:00",
+  "pages_included": [0, 1, 2],
+  "totals": {
+    "total_rail_feet": 53.0,
+    "total_estimated_posts": 14,
+    "pages_needing_review": 1,
+    "pages_missing_spacing": 1
+  },
+  "per_page": [
+    {
+      "page_index": 0,
+      "rail_length_feet": 26.0,
+      "estimated_posts": 8,
+      "needs_review": false
+    },
+    {
+      "page_index": 1,
+      "rail_length_feet": 15.0,
+      "estimated_posts": 6,
+      "needs_review": false
+    },
+    {
+      "page_index": 2,
+      "rail_length_feet": 12.0,
+      "estimated_posts": null,
+      "needs_review": true
+    }
+  ]
+}
+
+
+
+
+
+
+
+
+
+
+

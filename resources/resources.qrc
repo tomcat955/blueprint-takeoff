@@ -1,0 +1,14 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+    <qresource prefix="/data">
+        <file>aisc-shapes-v15-US.csv</file>
+    </qresource>
+    <qresource prefix="/tradelens">
+        <file>tradelens/steel_fab_v1.json</file>
+        <file>tradelens/steel_structural_v1.json</file>
+    </qresource>
+    <qresource prefix="/presets">
+        <file>presets/handrail_presets.json</file>
+    </qresource>
+</RCC>
+

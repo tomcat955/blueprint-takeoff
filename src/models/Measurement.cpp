@@ -219,6 +219,8 @@ QString Measurement::typeString() const
             return "Line";
         case MeasurementType::Polyline:
             return "Polyline";
+        case MeasurementType::Area:
+            return "Area";
         default:
             return "Unknown";
     }

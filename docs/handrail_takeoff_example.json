@@ -1,0 +1,114 @@
+{
+  "pdf_path": "example_handrail_drawings.pdf",
+  "generated_at": "2025-12-31T20:00:00",
+  "params": {
+    "rail_anchor_min": 0.75
+  },
+  "pages": [
+    {
+      "page_index": 0,
+      "rail_length_inches": 312.0,
+      "rail_length_feet": 26.0,
+      "spacing_inches": 48.0,
+      "estimated_posts": 8,
+      "used_measurements": [
+        {
+          "dim_token_id": 42,
+          "target_path_id": 156,
+          "parsed_inches": 120.0,
+          "confidence": 0.92,
+          "anchor_quality": 0.88,
+          "dim_text": "10'-0\""
+        },
+        {
+          "dim_token_id": 58,
+          "target_path_id": 178,
+          "parsed_inches": 96.0,
+          "confidence": 0.89,
+          "anchor_quality": 0.82,
+          "dim_text": "8'-0\""
+        },
+        {
+          "dim_token_id": 73,
+          "target_path_id": 192,
+          "parsed_inches": 96.0,
+          "confidence": 0.91,
+          "anchor_quality": 0.85,
+          "dim_text": "8'-0\""
+        }
+      ],
+      "notes": [
+        "Spacing from: \"4'-0\" O.C.\""
+      ],
+      "needs_review": false,
+      "needs_review_reasons": []
+    },
+    {
+      "page_index": 1,
+      "rail_length_inches": 180.0,
+      "rail_length_feet": 15.0,
+      "spacing_inches": 36.0,
+      "estimated_posts": 6,
+      "used_measurements": [
+        {
+          "dim_token_id": 105,
+          "target_path_id": 234,
+          "parsed_inches": 84.0,
+          "confidence": 0.88,
+          "anchor_quality": 0.79,
+          "dim_text": "7'-0\""
+        },
+        {
+          "dim_token_id": 118,
+          "target_path_id": 256,
+          "parsed_inches": 96.0,
+          "confidence": 0.90,
+          "anchor_quality": 0.81,
+          "dim_text": "8'-0\""
+        }
+      ],
+      "notes": [
+        "Spacing from: \"3'-0\" O.C.\""
+      ],
+      "needs_review": false,
+      "needs_review_reasons": []
+    },
+    {
+      "page_index": 2,
+      "rail_length_inches": 144.0,
+      "rail_length_feet": 12.0,
+      "spacing_inches": null,
+      "estimated_posts": null,
+      "used_measurements": [
+        {
+          "dim_token_id": 201,
+          "target_path_id": 312,
+          "parsed_inches": 144.0,
+          "confidence": 0.87,
+          "anchor_quality": 0.76,
+          "dim_text": "12'-0\""
+        }
+      ],
+      "notes": [],
+      "needs_review": true,
+      "needs_review_reasons": [
+        "No O.C. spacing found on page"
+      ]
+    }
+  ],
+  "summary": {
+    "total_rail_feet": 53.0,
+    "total_estimated_posts": 14
+  }
+}
+
+
+
+
+
+
+
+
+
+
+

@@ -3,9 +3,12 @@
 
 #include <QString>
 #include <QVector>
+#include <QMutex>
+#include <QMutexLocker>
 #include <memory>
 
 #include "TakeoffItem.h"
+#include "Assembly.h"
 #include "Calibration.h"
 #include "Page.h"
 #include "../core/ProjectDatabase.h"
@@ -103,7 +106,8 @@ public:
     // Takeoff Items
     // ========================================================================
 
-    const QVector<TakeoffItem>& takeoffItems() const;
+    // Returns a copy for thread safety (caller can safely iterate without holding lock)
+    QVector<TakeoffItem> takeoffItems() const;
 
     /**
      * @brief Get items for a specific page.
@@ -138,6 +142,36 @@ public:
     void reloadTakeoffItems();
 
     // ========================================================================
+    // Assemblies (file-explorer folders that contain takeoff items)
+    // ========================================================================
+
+    QVector<Assembly> assemblies() const;
+    int addAssembly(Assembly& a);
+    void updateAssembly(const Assembly& a);
+
+    /**
+     * @brief Delete an assembly. When deleteChildren=false, items inside are
+     *        detached (assemblyId reset to 0). When true, items are also
+     *        deleted.
+     */
+    void removeAssembly(int assemblyId, bool deleteChildren);
+
+    Assembly* findAssembly(int id);
+    const Assembly* findAssembly(int id) const;
+
+    QVector<TakeoffItem> takeoffItemsForAssembly(int assemblyId) const;
+
+    /**
+     * @brief Suggest the next free mark for a given stem name.
+     *
+     * Example: given name="MeshPanel", returns "MeshPanel-1" if no such mark
+     * exists yet, "MeshPanel-2" if MeshPanel-1 exists, etc.
+     */
+    QString suggestMarkForName(const QString& name) const;
+
+    void reloadAssemblies();
+
+    // ========================================================================
     // Shapes
     // ========================================================================
 
@@ -155,6 +189,12 @@ public:
      * @brief Get all designations for autocomplete.
      */
     QStringList allDesignations() const;
+
+    // Subset of designations for tools that take linear (W, HSS, L, etc.) or
+    // area (MESH, PLATE) materials. Used to filter the Active Shape combobox
+    // when the user picks Line/Polyline vs Area.
+    QStringList linearDesignations() const;
+    QStringList areaDesignations() const;
 
     /**
      * @brief Get shape types for filtering.
@@ -185,6 +225,33 @@ public:
     int importShapesFromCsv(const QString& csvPath);
 
     // ========================================================================
+    // Thread-Safe Snapshot for Quote Summary
+    // ========================================================================
+    
+    /**
+     * @brief Snapshot data structure for quote summary calculation.
+     * Contains only value types (no pointers, references, or iterators).
+     */
+    struct QuoteSummarySnapshot {
+        QVector<TakeoffItem> items;  // Deep copy of all takeoff items
+        QHash<int, double> shapeWeights;   // shapeId -> wLbPerFt OR lbPerSqft (for PLATE)
+        QHash<int, double> shapeRatesSqft; // shapeId -> $/sqft (MESH only)
+        QHash<int, QString> shapeTypes;    // shapeId -> "W"/"HSS"/.../"MESH"/"PLATE"
+        bool isOpen = false;
+
+        QuoteSummarySnapshot() = default;
+        QuoteSummarySnapshot(const QuoteSummarySnapshot&) = default;
+        QuoteSummarySnapshot& operator=(const QuoteSummarySnapshot&) = default;
+    };
+    
+    /**
+     * @brief Create a thread-safe snapshot of project data for quote summary.
+     * Acquires lock, copies all necessary data, releases lock.
+     * Returns only value types - safe to use outside lock.
+     */
+    QuoteSummarySnapshot snapshotForQuoteSummary() const;
+
+    // ========================================================================
     // Error Handling
     // ========================================================================
 
@@ -194,7 +261,12 @@ private:
     std::unique_ptr<ProjectDatabase> m_db;
     QVector<Page> m_pages;
     QVector<TakeoffItem> m_takeoffItems;
+    QVector<Assembly> m_assemblies;
     mutable QString m_lastError;
+    
+    // Thread safety: Mutex to protect project data from concurrent access
+    // Used when text extraction pipeline and UI update quote summary simultaneously
+    mutable QMutex m_dataMutex;
 };
 
 #endif // PROJECT_H

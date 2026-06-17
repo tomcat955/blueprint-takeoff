@@ -1,0 +1,78 @@
+{
+  "pdf_path": "example_handrail_drawings.pdf",
+  "generated_at": "2025-12-31T21:00:00",
+  "params": {
+    "post_height_in": 42.0,
+    "waste_factor": 0.10,
+    "include_mid_rail": true,
+    "anchors_per_post": 4,
+    "stock_lengths": [20, 24]
+  },
+  "inputs": {
+    "total_rail_feet": 53.0,
+    "total_posts": 14
+  },
+  "line_items": [
+    {
+      "name": "Top Rail",
+      "quantity_feet": 58.3,
+      "notes": "includes 10% waste"
+    },
+    {
+      "name": "Mid Rail",
+      "quantity_feet": 58.3,
+      "enabled": true,
+      "notes": "includes 10% waste"
+    },
+    {
+      "name": "Posts",
+      "quantity_each": 14,
+      "post_height_in": 42.0,
+      "linear_feet": 49.0
+    },
+    {
+      "name": "Base Plates",
+      "quantity_each": 14
+    },
+    {
+      "name": "Anchors",
+      "quantity_each": 56,
+      "anchors_per_post": 4
+    }
+  ],
+  "stock_plan": {
+    "rail": {
+      "stock_counts": {
+        "24ft": 4,
+        "20ft": 1
+      },
+      "feet_required": 116.6,
+      "feet_purchased": 116.0,
+      "waste_feet": -0.6
+    },
+    "posts": {
+      "stock_counts": {
+        "24ft": 2,
+        "20ft": 1
+      },
+      "feet_required": 49.0,
+      "feet_purchased": 68.0,
+      "waste_feet": 19.0
+    }
+  },
+  "needs_review": true,
+  "needs_review_reasons": [
+    "Some pages need manual review"
+  ]
+}
+
+
+
+
+
+
+
+
+
+
+
