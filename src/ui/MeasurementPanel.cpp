@@ -219,6 +219,17 @@ void MeasurementPanel::refreshTree()
         unassignedWasCollapsed = true;
     }
 
+    // Snapshot the current (routing) node so it survives the rebuild. Without
+    // this, currentAssemblyId() resets to -1 after every edit and the "draw into
+    // this assembly" target silently falls back to the combo.
+    int curKind = -1, curId = -1;
+    if (QTreeWidgetItem* cur = m_tree->currentItem()) {
+        curKind = cur->data(0, RoleKind).toInt();
+        curId = (curKind == AssemblyNode)
+            ? cur->data(0, RoleAssemblyId).toInt()
+            : cur->data(0, RoleItemId).toInt();
+    }
+
     m_tree->clear();
     m_itemNodes.clear();
     m_assemblyNodes.clear();
@@ -267,6 +278,19 @@ void MeasurementPanel::refreshTree()
     }
     m_unassignedRoot->setExpanded(!unassignedWasCollapsed);
 
+    // Restore the current-item by identity (the nodes were recreated). Signals
+    // blocked so this doesn't fire selection-changed mid-rebuild.
+    if (curKind == AssemblyNode) {
+        QTreeWidgetItem* n = (curId == 0) ? m_unassignedRoot
+                                          : m_assemblyNodes.value(curId, nullptr);
+        if (n) { QSignalBlocker b(m_tree); m_tree->setCurrentItem(n); }
+    } else if (curKind == ItemNode) {
+        if (QTreeWidgetItem* n = m_itemNodes.value(curId, nullptr)) {
+            QSignalBlocker b(m_tree);
+            m_tree->setCurrentItem(n);
+        }
+    }
+
     rebuildActiveAssemblyCombo();
 }
 
@@ -302,6 +326,20 @@ void MeasurementPanel::setActiveAssemblyId(int id)
             m_updatingCombo = false;
         }
     }
+}
+
+void MeasurementPanel::setCurrentAssembly(int assemblyId)
+{
+    if (!m_tree) return;
+    QTreeWidgetItem* node = (assemblyId == 0)
+        ? m_unassignedRoot
+        : m_assemblyNodes.value(assemblyId, nullptr);
+    if (!node) return;
+    // setCurrentItem() makes this the tree's current node, which is what
+    // currentAssemblyId() reads — so new measurements route into it.
+    m_tree->setCurrentItem(node);
+    node->setExpanded(true);
+    m_tree->scrollToItem(node);
 }
 
 void MeasurementPanel::onActiveAssemblyComboChanged(int comboIndex)
@@ -541,7 +579,13 @@ void MeasurementPanel::selectItemsById(const QSet<int>& itemIds)
         if (!firstNode) firstNode = node;
     }
     if (firstNode) {
+        // setCurrentItem() collapses an ExtendedSelection down to just the
+        // current row, so re-apply the full multi-selection afterwards — without
+        // this, Ctrl+click on the drawing could never select more than one part.
         m_tree->setCurrentItem(firstNode);
+        for (int id : itemIds) {
+            if (QTreeWidgetItem* n = findItemNode(id)) n->setSelected(true);
+        }
         m_tree->scrollToItem(firstNode);
     }
     m_syncingSelection = false;
@@ -633,6 +677,11 @@ void MeasurementPanel::onContextMenuRequested(const QPoint& pos)
         const QList<int> ids = selectedMeasurementIds();
         if (ids.isEmpty()) return;
 
+        // Jump to the right-clicked item's page + location on the drawing.
+        const int thisItemId = node->data(0, RoleItemId).toInt();
+        QAction* jumpAct = menu.addAction("Jump to page");
+        menu.addSeparator();
+
         QAction* setAct = menu.addAction(
             ids.size() == 1
                 ? QString("Set Designation...")
@@ -648,7 +697,8 @@ void MeasurementPanel::onContextMenuRequested(const QPoint& pos)
                 : QString("Delete %1 items").arg(ids.size()));
 
         QAction* picked = menu.exec(m_tree->viewport()->mapToGlobal(pos));
-        if (picked == setAct)       emit setDesignationRequested(ids);
+        if (picked == jumpAct)      emit jumpToItemRequested(thisItemId);
+        else if (picked == setAct)  emit setDesignationRequested(ids);
         else if (picked == moveAct) emit moveItemsToAssemblyRequested(ids);
         else if (picked == delAct)  emit deleteSelectedRequested(ids);
     }

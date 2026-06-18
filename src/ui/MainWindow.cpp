@@ -544,17 +544,19 @@ void MainWindow::createToolBar()
                     const Tool t = m_blueprintView ? m_blueprintView->currentTool() : Tool::None;
                     if (t == Tool::Area || t == Tool::Rectangle) {
                         m_itemsPanel->setAvailableDesignations(m_project.areaDesignations());
+                        m_itemsPanel->setActiveShape(m_lastAreaShape);     // restore this tool's mesh
                     } else {
                         m_itemsPanel->setAvailableDesignations(m_project.linearDesignations());
+                        m_itemsPanel->setActiveShape(m_lastLinearShape);   // restore this tool's angle/etc.
                     }
                 }
             });
 
     // Pan/Select tool (no measurement)
-    m_noneToolAction = new QAction("Pan", this);
+    m_noneToolAction = new QAction("Pan/Select", this);
     m_noneToolAction->setCheckable(true);
     m_noneToolAction->setChecked(true);
-    m_noneToolAction->setStatusTip("Pan and zoom mode (no measurement)");
+    m_noneToolAction->setStatusTip("Pan/zoom, click a part to select it, Ctrl+click to select several");
     m_toolGroup->addAction(m_noneToolAction);
     m_toolBar->addAction(m_noneToolAction);
 
@@ -709,10 +711,10 @@ void MainWindow::updateDrawingContextLabel()
 {
     if (!m_drawingContextLabel) return;
 
-    QString toolName = "Pan";
+    QString toolName = "Pan/Select";
     if (m_blueprintView) {
         switch (m_blueprintView->currentTool()) {
-            case Tool::None:      toolName = "Pan"; break;
+            case Tool::None:      toolName = "Pan/Select"; break;
             case Tool::Calibrate: toolName = "Calibrate"; break;
             case Tool::Line:      toolName = "Line"; break;
             case Tool::Polyline:  toolName = "Polyline"; break;
@@ -722,10 +724,17 @@ void MainWindow::updateDrawingContextLabel()
         }
     }
 
+    // Show the assembly new lines will ACTUALLY route into: the tree current-item
+    // (currentAssemblyId()) takes precedence, falling back to the combo — same
+    // order as the routing in onMeasurementCompleted, so the label can't lie.
     QString assemblyLabel = "Standalone";
-    if (m_itemsPanel && m_itemsPanel->activeAssemblyId() > 0) {
-        if (const Assembly* a = m_project.findAssembly(m_itemsPanel->activeAssemblyId())) {
-            assemblyLabel = a->mark();
+    if (m_itemsPanel) {
+        int route = m_itemsPanel->currentAssemblyId();      // -1 = nothing useful selected
+        if (route < 0) route = m_itemsPanel->activeAssemblyId();
+        if (route > 0) {
+            if (const Assembly* a = m_project.findAssembly(route)) {
+                assemblyLabel = a->mark();
+            }
         }
     }
 
@@ -897,6 +906,8 @@ void MainWindow::connectSignals()
             this, &MainWindow::onSetDesignationForAssemblyRequested);
     connect(m_itemsPanel, &MeasurementPanel::highlightAssemblyOnPdfRequested,
             this, &MainWindow::onHighlightAssemblyOnPdfRequested);
+    connect(m_itemsPanel, &MeasurementPanel::jumpToItemRequested,
+            this, &MainWindow::onJumpToItemRequested);
     connect(m_itemsPanel, &MeasurementPanel::moveItemsToAssemblyRequested,
             this, &MainWindow::onMoveItemsToAssemblyRequested);
     connect(m_itemsPanel, &MeasurementPanel::activeShapeChanged,
@@ -1096,7 +1107,15 @@ void MainWindow::onNewProject()
         m_textSearchDock->setDatabase(m_project.database());
         m_bookmarksPanel->setDatabase(m_project.database());
         m_tradeLensDock->setDatabase(m_project.database());
-        
+
+        // Hand the items panel the project so it can build the assembly tree.
+        // (Mirrors onOpenProject — without this a freshly *created* project
+        // leaves the panel's project pointer null, so refreshTree() early-exits
+        // and new assemblies never appear in the tree or the active-assembly combo.)
+        if (m_itemsPanel) {
+            m_itemsPanel->setProject(&m_project);
+        }
+
         // Auto-import default AISC shapes if not already loaded
         autoImportDefaultShapes();
 
@@ -1189,16 +1208,19 @@ void MainWindow::onOpenProject()
             m_pagesPanel->addPage(page);
         }
         
-        // Select first page if available
-        if (!m_project.pages().isEmpty()) {
-            m_pagesPanel->selectPage(m_project.pages().first().id());
-        }
-        
+        // (Page selection is handled by restoreUiState() below — it jumps to the
+        // sheet/assembly you left off in, falling back to the first page.)
+
         // Load settings
         m_quoteDock->setMaterialPricePerLb(m_project.materialPricePerLb());
-        
+
         // Auto-import default AISC shapes if not already loaded
         autoImportDefaultShapes();
+
+        // Resume where you left off: restore the active assembly, current page,
+        // and per-tool shapes persisted in the project file. Runs after the tree,
+        // pages, and designation lists are ready.
+        restoreUiState();
 
         // Load prompt suppression setting for this project
         if (m_project.database()) {
@@ -2072,10 +2094,32 @@ void MainWindow::onItemSelected(int itemId)
     }
 }
 
-void MainWindow::onMeasurementClickedInView(int itemId)
+void MainWindow::onMeasurementClickedInView(int itemId, bool addToSelection)
 {
-    // Select the item in the list panel (this will trigger onItemSelected via signal)
-    m_itemsPanel->selectMeasurement(itemId);
+    if (!m_itemsPanel) return;
+
+    if (addToSelection) {
+        // Ctrl+click on the drawing: toggle this part in/out of the current
+        // multi-selection so the user can pick several parts, then act on them
+        // all (set designation, delete, move to assembly, etc.).
+        QSet<int> ids = m_itemsPanel->selectedMeasurementIdSet();
+        if (ids.contains(itemId)) ids.remove(itemId);
+        else                      ids.insert(itemId);
+        m_itemsPanel->selectItemsById(ids);                 // tree multi-selection (signals blocked)
+        if (m_blueprintView) m_blueprintView->highlightMeasurements(ids);  // light up all picked parts
+        m_selectedItemId = ids.isEmpty() ? -1 : itemId;
+        updatePropertiesPanel();
+        updateDeleteActionState();
+        // Report the ACTUAL tree selection count (ground truth for what Delete
+        // will act on), not just the intended set.
+        const int selCount = m_itemsPanel->selectedMeasurementIds().size();
+        updateStatusBar(QString("%1 part(s) selected — Delete removes them, or set a designation.")
+                            .arg(selCount));
+        return;
+    }
+
+    // Plain click: single-select (replaces any prior selection).
+    m_itemsPanel->selectMeasurement(itemId);  // triggers onItemSelected via signal
 }
 
 void MainWindow::onSetDesignationForSelected(const QList<int>& itemIds)
@@ -2184,11 +2228,33 @@ void MainWindow::onDeleteSelected(const QList<int>& itemIds)
 
 void MainWindow::onNewAssemblyRequested()
 {
+    // Pre-fill with the base name of the most recently created assembly (highest
+    // id), with the auto-assigned "-N" count stripped. So after CW1Panel-2,
+    // hitting "+" then Enter makes CW1Panel-3. Reads from the project (not session
+    // memory) so it survives reopening, and follows whatever series you were last
+    // building if you have more than one. The text is pre-selected, so typing a
+    // new base name overwrites it instantly.
+    QString defaultName = "Assembly";
+    {
+        const QVector<Assembly> all = m_project.assemblies();
+        const Assembly* latest = nullptr;
+        for (const Assembly& a : all) {
+            if (!latest || a.id() > latest->id()) latest = &a;
+        }
+        if (latest) {
+            QString base = latest->name().trimmed();
+            if (base.isEmpty()) base = latest->mark().trimmed();
+            base.remove(QRegularExpression(QStringLiteral("[-_]\\s*\\d+\\s*$")));  // strip trailing -N / _N
+            base = base.trimmed();
+            if (!base.isEmpty()) defaultName = base;
+        }
+    }
+
     bool ok = false;
     const QString name = QInputDialog::getText(
         this, "New Assembly",
         "Assembly name (the app will auto-suffix a number):",
-        QLineEdit::Normal, "Assembly", &ok).trimmed();
+        QLineEdit::Normal, defaultName, &ok).trimmed();
     if (!ok || name.isEmpty()) return;
 
     Assembly a;
@@ -2207,16 +2273,28 @@ void MainWindow::onNewAssemblyRequested()
     updateStatusBar(QString("New assembly: %1 (now active)").arg(a.mark()));
     setModified(true);
     refreshAllViewsAfterMutation();
+    // Make the new assembly the current tree node too. New measurements route by
+    // the tree's current item (currentAssemblyId()), so without this, drawing
+    // after "+ New assembly" would keep landing in the previously-selected
+    // assembly instead of the one just created.
+    m_itemsPanel->setCurrentAssembly(newId);
+    saveUiState();
 }
 
 void MainWindow::onActiveAssemblyChanged(int assemblyId)
 {
+    // Keep the tree's current-item in lockstep with the combo. New measurements
+    // route by the tree current-item (currentAssemblyId()), so without this a
+    // combo change wouldn't actually redirect where new lines land.
+    if (m_itemsPanel) m_itemsPanel->setCurrentAssembly(assemblyId);
+
     if (assemblyId == 0) {
         updateStatusBar("Drawing into: Standalone (no assembly).");
     } else if (const Assembly* a = m_project.findAssembly(assemblyId)) {
         updateStatusBar(QString("Drawing into: %1").arg(a->mark()));
     }
     updateDrawingContextLabel();
+    saveUiState();
 }
 
 void MainWindow::onRenameAssemblyRequested(int assemblyId)
@@ -2309,15 +2387,117 @@ void MainWindow::onHighlightAssemblyOnPdfRequested(int assemblyId)
     m_blueprintView->highlightMeasurements(ids);
 }
 
+void MainWindow::onJumpToItemRequested(int itemId)
+{
+    if (!m_blueprintView) return;
+    const TakeoffItem* item = m_project.findTakeoffItem(itemId);
+    if (!item) return;
+
+    // Switch to the item's page if it lives on a different sheet. selectPage()
+    // fires onPageSelected() synchronously, which runs loadCurrentPage() and
+    // re-adds this page's measurement graphics — so the focus call below finds
+    // the item's graphics ready.
+    const QString pageId = item->pageId();
+    if (!pageId.isEmpty() && pageId != m_currentPageId && m_pagesPanel) {
+        m_pagesPanel->selectPage(pageId);
+    }
+
+    m_blueprintView->highlightMeasurement(itemId);
+    if (!m_blueprintView->focusMeasurement(itemId, /*zoom=*/true)) {
+        updateStatusBar("Jumped to page, but this item has no drawn geometry to center on.");
+    }
+    // Reflect the jump in the tree/properties selection too.
+    if (m_itemsPanel) m_itemsPanel->selectMeasurement(itemId);
+}
+
 void MainWindow::onActiveShapeChanged(const QString& designation)
 {
     m_lastUsedDesignation = designation;
+    rememberShapeByType(designation);
     if (designation.isEmpty()) {
         updateStatusBar("Active shape cleared. New lines will be unassigned.");
     } else {
         updateStatusBar(QString("Active shape: %1 (new lines auto-tag)").arg(designation));
     }
     updateDrawingContextLabel();
+    saveUiState();
+}
+
+void MainWindow::rememberShapeByType(const QString& designation)
+{
+    if (designation.isEmpty()) return;
+    // Classify by case-insensitive membership in the area (MESH/PLATE) list.
+    // (getShapeByDesignation matches case-sensitively, but activeShape() upper-
+    // cases the text while some designations — e.g. the woven-mesh code — are
+    // stored lowercase, so an exact lookup would misclassify them.)
+    const QString d = designation.toUpper();
+    bool isArea = false;
+    const QStringList areas = m_project.areaDesignations();
+    for (const QString& a : areas) {
+        if (a.toUpper() == d) { isArea = true; break; }
+    }
+    if (isArea) m_lastAreaShape = designation;
+    else        m_lastLinearShape = designation;
+}
+
+void MainWindow::saveUiState()
+{
+    if (m_restoringUiState) return;
+    if (!m_project.isOpen() || !m_project.database()) return;
+    auto* db = m_project.database();
+    if (m_itemsPanel) {
+        db->setProjectSetting("ui_active_assembly_id",
+                              QString::number(m_itemsPanel->activeAssemblyId()));
+    }
+    db->setProjectSetting("ui_current_page_id", m_currentPageId);
+    db->setProjectSetting("ui_last_linear_shape", m_lastLinearShape);
+    db->setProjectSetting("ui_last_area_shape", m_lastAreaShape);
+}
+
+void MainWindow::restoreUiState()
+{
+    if (!m_project.isOpen() || !m_project.database()) return;
+    auto* db = m_project.database();
+    m_restoringUiState = true;
+
+    // Per-tool shapes.
+    m_lastLinearShape = db->getProjectSetting("ui_last_linear_shape", QString());
+    m_lastAreaShape   = db->getProjectSetting("ui_last_area_shape", QString());
+
+    // Resume into the assembly we left off in (saved active), else the latest-made
+    // one (highest id). This is the "jump to the latest panel" behaviour.
+    int asmId = db->getProjectSetting("ui_active_assembly_id", "0").toInt();
+    if (asmId > 0 && !m_project.findAssembly(asmId)) asmId = 0;  // was deleted
+    if (asmId == 0) {
+        const QVector<Assembly> all = m_project.assemblies();
+        const Assembly* latest = nullptr;
+        for (const Assembly& a : all) {
+            if (!latest || a.id() > latest->id()) latest = &a;
+        }
+        if (latest) asmId = latest->id();
+    }
+
+    // Which page to show: the saved page, else the resumed assembly's page, else first.
+    QString pageId = db->getProjectSetting("ui_current_page_id", QString());
+    if ((pageId.isEmpty() || !m_project.findPage(pageId)) && asmId > 0) {
+        if (const Assembly* a = m_project.findAssembly(asmId)) pageId = a->pageId();
+    }
+    if (m_pagesPanel) {
+        if (!pageId.isEmpty() && m_project.findPage(pageId)) {
+            m_pagesPanel->selectPage(pageId);
+        } else if (!m_project.pages().isEmpty()) {
+            m_pagesPanel->selectPage(m_project.pages().first().id());
+        }
+    }
+
+    // Activate + select the resumed assembly so new lines route into it and the
+    // tree highlights where you were.
+    if (asmId > 0 && m_itemsPanel) {
+        m_itemsPanel->setActiveAssemblyId(asmId);
+        m_itemsPanel->setCurrentAssembly(asmId);
+    }
+
+    m_restoringUiState = false;
 }
 
 void MainWindow::onItemsReparentedViaDrop(const QList<QPair<int, int>>& changes)
@@ -2624,6 +2804,7 @@ void MainWindow::onPageSelected(const QString& pageId)
             qWarning() << "[MainWindow] Exception handling highlight debounce timer";
         }
         CrashHandler::setLastAction("onPageSelected: complete");
+        saveUiState();   // remember the sheet you're on for next reopen
     } catch (const std::exception& e) {
         // SAFETY: Reset flags even on exception
         m_pageSwitchInProgress = false;
@@ -2707,67 +2888,98 @@ void MainWindow::onUndoStackCleanChanged(bool clean)
 // Properties Dock Slots
 // ============================================================================
 
+QList<int> MainWindow::propertyEditTargets(int primaryId) const
+{
+    if (m_itemsPanel) {
+        const QList<int> sel = m_itemsPanel->selectedMeasurementIds();
+        if (sel.size() > 1 && sel.contains(primaryId)) return sel;
+    }
+    return { primaryId };
+}
+
 void MainWindow::onDesignationChanged(int itemId, const QString& oldVal, const QString& newVal,
                                        int oldShapeId, int newShapeId)
 {
-    TakeoffItem* item = m_project.findTakeoffItem(itemId);
-    if (!item) return;
+    const QList<int> targets = propertyEditTargets(itemId);
+    const auto shape = m_project.getShapeByDesignation(newVal);
+    const int resolvedShapeId = shape.id;
 
-    // Look up shape by designation
-    auto shape = m_project.getShapeByDesignation(newVal);
-    int resolvedShapeId = shape.id;
-    
-    item->setDesignation(newVal);
-    item->setShapeId(resolvedShapeId);
-    m_project.updateTakeoffItem(*item);
+    const bool multi = targets.size() > 1;
+    if (multi) m_undoStack->beginMacro(QString("Set designation on %1 items").arg(targets.size()));
+    bool changedAny = false;
+    for (int id : targets) {
+        TakeoffItem* item = m_project.findTakeoffItem(id);
+        if (!item) continue;
+        const QString itemOld = item->designation();   // per-item old value (for correct undo)
+        if (itemOld == newVal && item->shapeId() == resolvedShapeId) continue;
+        item->setDesignation(newVal);
+        item->setShapeId(resolvedShapeId);
+        m_project.updateTakeoffItem(*item);
+        updateItemDisplay(id);
+        m_undoStack->push(new SetTakeoffItemFieldCommand(
+            this, id, TakeoffItemField::Designation, itemOld, newVal));
+        changedAny = true;
+    }
+    if (multi) m_undoStack->endMacro();
 
-    // Update UI
-    updateItemDisplay(itemId);
     updatePropertiesPanel();
     updateQuoteSummary();
 
     // Remember this designation as the active shape so the next line auto-tags
-    // with the same value. Mirrors the previous Paint Mode behavior but always
-    // on, surfaced through the items panel's "Shape:" combobox.
+    // with the same value — and into its per-type slot so the Line vs Area tools
+    // each keep their own last designation.
     if (!newVal.isEmpty()) {
         m_lastUsedDesignation = newVal;
+        rememberShapeByType(newVal);
         if (m_itemsPanel) m_itemsPanel->setActiveShape(newVal);
+        saveUiState();
     }
-
-    // Push undo command
-    m_undoStack->push(new SetTakeoffItemFieldCommand(
-        this, itemId, TakeoffItemField::Designation, oldVal, newVal));
-    setModified(true);
+    if (changedAny) setModified(true);
 }
 
 void MainWindow::onNotesChanged(int itemId, const QString& oldVal, const QString& newVal)
 {
-    TakeoffItem* item = m_project.findTakeoffItem(itemId);
-    if (!item) return;
-
-    item->setNotes(newVal);
-    m_project.updateTakeoffItem(*item);
-
-    m_undoStack->push(new SetTakeoffItemFieldCommand(
-        this, itemId, TakeoffItemField::Notes, oldVal, newVal));
-    setModified(true);
+    const QList<int> targets = propertyEditTargets(itemId);
+    const bool multi = targets.size() > 1;
+    if (multi) m_undoStack->beginMacro(QString("Set notes on %1 items").arg(targets.size()));
+    bool changedAny = false;
+    for (int id : targets) {
+        TakeoffItem* item = m_project.findTakeoffItem(id);
+        if (!item) continue;
+        const QString itemOld = item->notes();
+        if (itemOld == newVal) continue;
+        item->setNotes(newVal);
+        m_project.updateTakeoffItem(*item);
+        m_undoStack->push(new SetTakeoffItemFieldCommand(
+            this, id, TakeoffItemField::Notes, itemOld, newVal));
+        changedAny = true;
+    }
+    if (multi) m_undoStack->endMacro();
+    if (changedAny) setModified(true);
 }
 
 void MainWindow::onQtyChanged(int itemId, int oldVal, int newVal)
 {
-    TakeoffItem* item = m_project.findTakeoffItem(itemId);
-    if (!item) return;
-
-    item->setQty(newVal);
-    m_project.updateTakeoffItem(*item);
-
-    updateItemDisplay(itemId);
+    const QList<int> targets = propertyEditTargets(itemId);
+    const bool multi = targets.size() > 1;
+    if (multi) m_undoStack->beginMacro(QString("Set qty on %1 items").arg(targets.size()));
+    bool changedAny = false;
+    for (int id : targets) {
+        TakeoffItem* item = m_project.findTakeoffItem(id);
+        if (!item) continue;
+        const int itemOld = item->qty();
+        if (itemOld == newVal) continue;
+        item->setQty(newVal);
+        m_project.updateTakeoffItem(*item);
+        updateItemDisplay(id);
+        m_undoStack->push(new SetTakeoffItemFieldCommand(
+            this, id, TakeoffItemField::Qty, itemOld, newVal));
+        changedAny = true;
+    }
+    if (multi) m_undoStack->endMacro();
     updatePropertiesPanel();
     updateQuoteSummary();
-
-    m_undoStack->push(new SetTakeoffItemFieldCommand(
-        this, itemId, TakeoffItemField::Qty, oldVal, newVal));
-    setModified(true);
+    if (changedAny) setModified(true);
 }
 
 void MainWindow::onPickShapeRequested(int itemId)
@@ -4236,7 +4448,7 @@ void MainWindow::refreshDesignationAutocomplete()
 void MainWindow::updateItemDisplay(int itemId)
 {
     const TakeoffItem* item = m_project.findTakeoffItem(itemId);
-    if (!item || item->pageId() != m_currentPageId) {
+    if (!item) {
         return;
     }
 
@@ -4249,11 +4461,14 @@ void MainWindow::updateItemDisplay(int itemId)
     m.setLengthInches(item->lengthInches());
     m.setSize(item->designation());
 
+    // The tree row reflects the item regardless of which page is on screen — the
+    // tree can list items from any sheet, so a designation/qty change to an
+    // off-page item must still refresh its row.
     m_itemsPanel->updateMeasurement(m);
 
-    // Sync the BlueprintView resting color so unassigned lines stay amber
-    // and assigned lines snap back to green.
-    if (m_blueprintView) {
+    // Canvas visuals only exist for the page currently displayed; skip them for
+    // items that live on another sheet (their graphics aren't loaded).
+    if (m_blueprintView && item->pageId() == m_currentPageId) {
         m_blueprintView->setMeasurementAssigned(item->id(), !item->designation().isEmpty());
         if (!item->points().isEmpty()) {
             m_blueprintView->setMeasurementLabel(
@@ -4293,6 +4508,7 @@ void MainWindow::seedAreaMaterials()
     // stay in sync with assemblies.
     struct MeshSeed { QString designation; double ratePerSqft; };
     const MeshSeed meshes[] = {
+        { "2x2_0.25_woven_galv", 2.50 },  // CW1: 2x2x1/4 woven crimped (intercrimp) galv
         { "2x2_12ga_galv",  3.50 },
         { "2x4_12ga_galv",  3.20 },
         { "1x1_14ga_galv",  4.20 },

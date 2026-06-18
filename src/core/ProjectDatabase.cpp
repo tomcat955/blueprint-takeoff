@@ -17,6 +17,8 @@
 #include <QDebug>
 #include <QBuffer>
 
+#include <algorithm>
+
 ProjectDatabase::ProjectDatabase()
     : m_isOpen(false)
 {
@@ -1395,41 +1397,140 @@ QVector<ProjectDatabase::Shape> ProjectDatabase::getAllShapes() const
     return shapes;
 }
 
+namespace {
+
+// --- Designation relevance ranking -----------------------------------------
+// AISC designations are short structured tokens (L2X2X1/4, HSS2X2X1/4, W12X26,
+// 2L2X2X1/4=double angle). We rank so the CLOSEST match comes first:
+//   exact > prefix > group-token prefix > boundary substring > substring > fuzzy
+// Tiers are spaced 1,000,000 apart; tie-breaks (match position, then shorter
+// designation, then tighter fuzzy span) are all far smaller, so they never
+// cross a tier. This makes "L2X2" rank single angle L2X2X1/4 (prefix) above the
+// double angle 2L2X2X1/4 (substring at pos 1) automatically.
+
+QString normDesig(const QString& s)
+{
+    QString r = s.toUpper();
+    r.remove(' ');
+    r.replace('*', 'X');   // some shops type 2*2*1/4
+    return r;
+}
+
+bool desigBoundary(const QString& s, int i)
+{
+    if (i <= 0) return true;
+    const QChar a = s[i - 1], b = s[i];
+    if (a == 'X') return true;                    // after the X separator
+    if (a.isDigit() != b.isDigit()) return true;  // digit<->letter transition
+    return false;
+}
+
+int desigGroupTokenLen(const QString& s)
+{
+    int i = 0;
+    if (i < s.size() && s[i] == '2') ++i;                 // leading 2 of a double angle
+    while (i < s.size() && s[i].isLetter()) ++i;          // L, HSS, W, PIPE, ...
+    return i;
+}
+
+// Subsequence test: returns (lastIdx - firstIdx) span, or -1 if not a subsequence.
+int desigSubseqSpan(const QString& cand, const QString& q, int& firstIdx)
+{
+    int qi = 0; firstIdx = -1; int lastIdx = -1;
+    for (int i = 0; i < cand.size() && qi < q.size(); ++i) {
+        if (cand[i] == q[qi]) {
+            if (firstIdx < 0) firstIdx = i;
+            lastIdx = i; ++qi;
+        }
+    }
+    return (qi == q.size()) ? (lastIdx - firstIdx) : -1;
+}
+
+// Higher = better. Returns -1 for "no match" (valid scores are always positive).
+long long desigScore(const QString& candRaw, const QString& q /*already normalized*/)
+{
+    const QString cand = normDesig(candRaw);
+    const long long TIER = 1000000LL;
+    long long base, pos = 0, span = 0;
+
+    if (cand == q)               { base = 6 * TIER; pos = 0; }
+    else if (cand.startsWith(q)) { base = 5 * TIER; pos = 0; }
+    else {
+        const int sub = cand.indexOf(q);
+        const int gtl = desigGroupTokenLen(cand);
+        if (sub > 0 && sub == gtl)                       { base = 4 * TIER; pos = sub; }
+        else if (sub >= 0 && desigBoundary(cand, sub))   { base = 3 * TIER; pos = sub; }
+        else if (sub >= 0)                               { base = 2 * TIER; pos = sub; }
+        else {
+            int first; const int sp = desigSubseqSpan(cand, q, first);
+            if (sp >= 0) { base = 1 * TIER; pos = first; span = sp; }
+            else return -1;   // no match
+        }
+    }
+    const long long lenDelta   = static_cast<long long>(cand.size()) - q.size();
+    const long long posPenalty = qMin<long long>(pos, 50) * 1000;  // earlier match wins
+    return base - posPenalty - lenDelta * 10 - span;               // then shorter, then tighter
+}
+
+} // namespace
+
 QVector<ProjectDatabase::Shape> ProjectDatabase::searchShapes(const QString& searchText, const QString& typeFilter, int limit) const
 {
     QVector<Shape> shapes;
     if (!m_isOpen) return shapes;
 
+    const QString q = normDesig(searchText);
+
+    auto readShape = [](QSqlQuery& query) {
+        Shape s;
+        s.id = query.value("id").toInt();
+        s.designation = query.value("designation").toString();
+        s.shapeType = query.value("shape_type").toString();
+        s.wLbPerFt = query.value("w_lb_per_ft").toDouble();
+        return s;
+    };
+
+    // Empty query: simple alphabetical list (optionally type-filtered).
+    if (q.isEmpty()) {
+        QString sql = "SELECT * FROM shapes WHERE 1=1";
+        if (!typeFilter.isEmpty()) sql += " AND shape_type = ?";
+        sql += " ORDER BY designation LIMIT ?";
+        QSqlQuery query(m_db);
+        query.prepare(sql);
+        if (!typeFilter.isEmpty()) query.addBindValue(typeFilter);
+        query.addBindValue(limit);
+        if (query.exec()) {
+            while (query.next()) shapes.append(readShape(query));
+        }
+        return shapes;
+    }
+
+    // Non-empty: fetch ALL candidates (type-filtered only), rank in C++, then
+    // truncate. The AISC table is small (~2k rows) so scoring everything is
+    // microseconds, and — unlike a LIKE '%term%' prefilter — it lets fuzzy /
+    // subsequence matches through. CRITICAL: rank BEFORE applying the limit, or
+    // the best match could be cut by the truncation.
     QString sql = "SELECT * FROM shapes WHERE 1=1";
-    QVector<QString> params;
-
-    if (!searchText.isEmpty()) {
-        sql += " AND designation LIKE ?";
-        params.append("%" + searchText + "%");
-    }
-    if (!typeFilter.isEmpty()) {
-        sql += " AND shape_type = ?";
-        params.append(typeFilter);
-    }
-    sql += " ORDER BY designation LIMIT ?";
-
+    if (!typeFilter.isEmpty()) sql += " AND shape_type = ?";
     QSqlQuery query(m_db);
     query.prepare(sql);
-    for (const QString& p : params) {
-        query.addBindValue(p);
-    }
-    query.addBindValue(limit);
+    if (!typeFilter.isEmpty()) query.addBindValue(typeFilter);
+    if (!query.exec()) return shapes;
 
-    if (query.exec()) {
-        while (query.next()) {
-            Shape shape;
-            shape.id = query.value("id").toInt();
-            shape.designation = query.value("designation").toString();
-            shape.shapeType = query.value("shape_type").toString();
-            shape.wLbPerFt = query.value("w_lb_per_ft").toDouble();
-            shapes.append(shape);
-        }
+    struct Scored { long long score; Shape shape; };
+    QVector<Scored> scored;
+    while (query.next()) {
+        Shape s = readShape(query);
+        const long long sc = desigScore(s.designation, q);
+        if (sc < 0) continue;                 // not a match
+        scored.append({ sc, s });
     }
+    std::stable_sort(scored.begin(), scored.end(),
+                     [](const Scored& a, const Scored& b) { return a.score > b.score; });
+
+    const int n = (limit > 0) ? qMin(limit, static_cast<int>(scored.size())) : scored.size();
+    shapes.reserve(n);
+    for (int i = 0; i < n; ++i) shapes.append(scored[i].shape);
     return shapes;
 }
 

@@ -561,6 +561,23 @@ void BlueprintView::highlightMeasurements(const QSet<int>& measurementIds)
     }
 }
 
+bool BlueprintView::focusMeasurement(int measurementId, bool zoom)
+{
+    auto it = m_measurementGraphics.find(measurementId);
+    if (it == m_measurementGraphics.end()) return false;
+    QRectF bounds;
+    for (QGraphicsItem* g : it.value()) {
+        if (g) bounds = bounds.united(g->sceneBoundingRect());
+    }
+    if (bounds.isNull()) return false;
+    // Pad so a perfectly horizontal/vertical line still has area (zoomToRect
+    // rejects empty rects) and the item isn't framed edge-to-edge.
+    bounds.adjust(-20, -20, 20, 20);
+    if (zoom) zoomToRect(bounds, 0.6);
+    else      panToRect(bounds);
+    return true;
+}
+
 void BlueprintView::setMeasurementLabel(int measurementId,
                                         const QString& designation,
                                         double lengthInches,
@@ -2384,8 +2401,10 @@ void BlueprintView::mousePressEvent(QMouseEvent* event)
                 // Check which measurement this item belongs to
                 for (auto it = m_measurementGraphics.begin(); it != m_measurementGraphics.end(); ++it) {
                     if (it.value().contains(item)) {
-                        // Found a measurement - emit signal and don't start panning
-                        emit measurementClicked(it.key());
+                        // Found a measurement - emit signal and don't start panning.
+                        // Ctrl held -> add/toggle into the multi-selection.
+                        const bool ctrl = event->modifiers().testFlag(Qt::ControlModifier);
+                        emit measurementClicked(it.key(), ctrl);
                         event->accept();
                         return;
                     }

@@ -1,4 +1,5 @@
 #include "PropertiesDock.h"
+#include "../core/DesignationRank.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFrame>
@@ -83,8 +84,11 @@ void PropertiesDock::setupUi()
     m_designationModel = new QStringListModel(this);
     m_designationCompleter = new QCompleter(m_designationModel, this);
     m_designationCompleter->setCaseSensitivity(Qt::CaseInsensitive);
-    m_designationCompleter->setFilterMode(Qt::MatchContains);
-    m_designationCompleter->setMaxVisibleItems(10);
+    // We feed the model an already relevance-ranked, already-filtered list as the
+    // user types (see onDesignationTextEdited), so the completer must NOT re-sort
+    // or re-filter it — Unfiltered shows the model rows in our order, closest first.
+    m_designationCompleter->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
+    m_designationCompleter->setMaxVisibleItems(12);
     m_designationEdit->setCompleter(m_designationCompleter);
     
     designationLayout->addWidget(m_designationEdit, 1);
@@ -450,16 +454,25 @@ void PropertiesDock::focusDesignationField()
 
 void PropertiesDock::setDesignationList(const QStringList& designations)
 {
-    m_designationModel->setStringList(designations);
+    m_allDesignations = designations;
+    // Seed the model with the head of the list; it gets re-ranked to the closest
+    // matches as soon as the user types (onDesignationTextEdited).
+    m_designationModel->setStringList(designations.mid(0, 50));
 }
 
 // ============================================================================
 // Slots
 // ============================================================================
 
-void PropertiesDock::onDesignationTextEdited(const QString& /*text*/)
+void PropertiesDock::onDesignationTextEdited(const QString& text)
 {
     if (m_updatingFields || m_currentItemId < 0) return;
+    // Re-rank the autocomplete so the CLOSEST match leads (exact > prefix >
+    // group-prefix > substring > fuzzy) instead of the old alphabetical order
+    // that buried e.g. L2X2X1/4 under the double-angle 2L2X2X1/4.
+    if (m_designationModel) {
+        m_designationModel->setStringList(desigrank::rank(m_allDesignations, text, 40));
+    }
     recomputeDirty();
 }
 
@@ -500,9 +513,13 @@ void PropertiesDock::recomputeDirty()
 
 void PropertiesDock::applyDirtyStyling()
 {
-    const QString dirtyEditStyle  = "QLineEdit { background-color: #fff8c4; }";
-    const QString dirtySpinStyle  = "QSpinBox { background-color: #fff8c4; }";
-    const QString dirtyTextStyle  = "QTextEdit { background-color: #fff8c4; }";
+    // IMPORTANT: once a stylesheet sets background-color on these widgets, Qt's
+    // stylesheet engine takes over their painting. We MUST also specify an
+    // explicit, contrasting text color, otherwise the typed text can render in
+    // an unreadable/near-invisible color against the yellow "dirty" background.
+    const QString dirtyEditStyle  = "QLineEdit { background-color: #fff8c4; color: #000; }";
+    const QString dirtySpinStyle  = "QSpinBox { background-color: #fff8c4; color: #000; }";
+    const QString dirtyTextStyle  = "QTextEdit { background-color: #fff8c4; color: #000; }";
     const QString cleanEditStyle  = "";
     const QString cleanSpinStyle  = "";
     const QString cleanTextStyle  = "";
@@ -511,9 +528,16 @@ void PropertiesDock::applyDirtyStyling()
     const bool qtyDirty = m_qtySpinBox->value() != m_cachedQty;
     const bool notesDirty = m_notesEdit->toPlainText() != m_cachedNotes;
 
-    m_designationEdit->setStyleSheet(desDirty ? dirtyEditStyle : cleanEditStyle);
-    m_qtySpinBox->setStyleSheet(qtyDirty ? dirtySpinStyle : cleanSpinStyle);
-    m_notesEdit->setStyleSheet(notesDirty ? dirtyTextStyle : cleanTextStyle);
+    // Only re-apply a stylesheet when it actually changes. Calling setStyleSheet()
+    // on every keystroke forces a full style re-polish of the widget, which (with
+    // an active completer) can blank/reset the visible text mid-type.
+    const QString wantEdit  = desDirty   ? dirtyEditStyle : cleanEditStyle;
+    const QString wantSpin  = qtyDirty   ? dirtySpinStyle : cleanSpinStyle;
+    const QString wantText  = notesDirty ? dirtyTextStyle : cleanTextStyle;
+
+    if (m_designationEdit->styleSheet() != wantEdit) m_designationEdit->setStyleSheet(wantEdit);
+    if (m_qtySpinBox->styleSheet()      != wantSpin) m_qtySpinBox->setStyleSheet(wantSpin);
+    if (m_notesEdit->styleSheet()       != wantText) m_notesEdit->setStyleSheet(wantText);
 
     if (m_applyButton)  m_applyButton->setEnabled(m_hasUnsavedEdits);
     if (m_revertButton) m_revertButton->setEnabled(m_hasUnsavedEdits);

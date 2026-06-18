@@ -140,7 +140,7 @@ private slots:
     void onMeasurementCompleted(const Measurement& measurement);
     void onLiveMeasurementChanged(double inches);
     void onItemSelected(int itemId);
-    void onMeasurementClickedInView(int itemId);
+    void onMeasurementClickedInView(int itemId, bool addToSelection);
     void onToolCancelled();
     void onDimensionSuggested(const DimensionSuggestion& suggestion);
 
@@ -181,8 +181,16 @@ private slots:
     void onDeleteAssemblyRequested(int assemblyId);
     void onSetDesignationForAssemblyRequested(int assemblyId);
     void onHighlightAssemblyOnPdfRequested(int assemblyId);
+    void onJumpToItemRequested(int itemId);
     void onMoveItemsToAssemblyRequested(const QList<int>& itemIds);
     void onActiveShapeChanged(const QString& designation);
+    // Store `designation` into the per-type slot (area if MESH/PLATE, else linear)
+    // so each tool can restore its own last shape on selection.
+    void rememberShapeByType(const QString& designation);
+    // Persist / restore the working state (active assembly, current page, per-tool
+    // shapes) to the project file so reopening resumes where you left off.
+    void saveUiState();
+    void restoreUiState();
     void onItemsReparentedViaDrop(const QList<QPair<int, int>>& changes);
 
     // Properties dock signals
@@ -190,6 +198,10 @@ private slots:
                              int oldShapeId, int newShapeId);
     void onNotesChanged(int itemId, const QString& oldVal, const QString& newVal);
     void onQtyChanged(int itemId, int oldVal, int newVal);
+    // Which items a Properties-dock edit should apply to: the whole tree
+    // multi-selection if the edited (dock) item is part of it, else just that
+    // item. Lets "Update" fan a change out across every selected row.
+    QList<int> propertyEditTargets(int primaryId) const;
     void onPickShapeRequested(int itemId);
     void onSuggestFromNearbyTextRequested(int itemId);
     void onLengthSourceChanged(int itemId, LengthSource oldSource, LengthSource newSource);
@@ -450,6 +462,15 @@ private:
     // Last designation the user committed. Mirrored into the items panel's
     // active-shape combobox so the next line auto-tags.
     QString m_lastUsedDesignation;
+    // Per-tool-type memory of the active designation, so switching between the
+    // Line/Polyline tools (your angle) and the Area/Rectangle tools (your mesh)
+    // restores each tool's own last designation instead of one shared value.
+    QString m_lastLinearShape;
+    QString m_lastAreaShape;
+    // Persisted working state (saved into the project file): which assembly/page
+    // you were in and your per-tool shapes, so reopening resumes where you left
+    // off. The flag suppresses saving while we're applying a restore.
+    bool m_restoringUiState = false;
 
     // Permanent status bar widget: "Tool: Line | Drawing into: MeshPanel-1 | Shape: W12X26"
     QLabel* m_drawingContextLabel = nullptr;

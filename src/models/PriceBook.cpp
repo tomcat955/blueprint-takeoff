@@ -81,6 +81,10 @@ PriceBook PriceBook::defaultPriceBook()
     // Tools -> Edit Price Book... dialog.
     PriceBook pb;
     pb.m_items = {
+        // Mesh — woven crimped (intercrimp) wire. NOT welded wire — woven can't
+        // be seamed, so cuts come from full sheets/rolls (CW1 on the orangutan job).
+        PriceBookItem(PriceBookItem::Type::MeshByArea, "2x2_0.25_woven_galv",
+                      "2\"x2\" 1/4\" woven crimped wire, galvanized", 2.50),
         // Mesh — galvanized welded wire and chain link
         PriceBookItem(PriceBookItem::Type::MeshByArea, "2x2_12ga_galv",
                       "2\"x2\" 12ga galvanized welded wire", 3.50),

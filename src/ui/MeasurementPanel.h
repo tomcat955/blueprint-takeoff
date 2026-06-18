@@ -80,6 +80,12 @@ public:
     int activeAssemblyId() const { return m_activeAssemblyId; }
     void setActiveAssemblyId(int id);
 
+    // Make the given assembly the *current* tree node (selected + focused), so
+    // currentAssemblyId() resolves to it and new measurements route into it.
+    // Used right after creating an assembly so "make panel #2" actually draws
+    // into panel #2.
+    void setCurrentAssembly(int assemblyId);
+
     // Active shape is the designation new lines auto-tag with. Empty = no
     // auto-apply (user must set designation manually after drawing).
     QString activeShape() const;
@@ -116,6 +122,8 @@ signals:
     void measurementSelectionChanged(const QSet<int>& itemIds);
     void setDesignationRequested(const QList<int>& itemIds);
     void deleteSelectedRequested(const QList<int>& itemIds);
+    // "Jump to page": navigate to the item's page and center the view on it.
+    void jumpToItemRequested(int itemId);
 
     // Active-assembly control
     void activeAssemblyChanged(int assemblyId);

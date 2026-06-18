@@ -163,6 +163,14 @@ public:
     void highlightMeasurements(const QSet<int>& measurementIds);
 
     /**
+     * Center and zoom-to-frame the given measurement on the CURRENT page.
+     * Returns false if that measurement has no graphics on this page (e.g.,
+     * the caller must switch to the item's page first). Used by the tree's
+     * "Jump to page" action to fly to a line/beam's spot on the drawing.
+     */
+    bool focusMeasurement(int measurementId, bool zoom = true);
+
+    /**
      * @brief Update the resting color of a measurement based on whether it has
      *        a designation assigned.
      *
@@ -558,8 +566,9 @@ signals:
     /**
      * @brief Emitted when a measurement line is clicked in the view.
      * @param measurementId The ID of the clicked measurement
+     * @param addToSelection true if Ctrl was held (toggle into multi-selection)
      */
-    void measurementClicked(int measurementId);
+    void measurementClicked(int measurementId, bool addToSelection);
 
     /**
      * @brief Emitted when a dimension suggestion is found near a snap point.

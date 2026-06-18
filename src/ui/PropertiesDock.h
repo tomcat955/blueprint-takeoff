@@ -151,6 +151,7 @@ private:
     QLineEdit* m_designationEdit;
     QCompleter* m_designationCompleter;
     QStringListModel* m_designationModel;
+    QStringList m_allDesignations;   // full list, re-ranked into the model as the user types
     QPushButton* m_pickShapeButton;
     QPushButton* m_suggestButton;
     QSpinBox* m_qtySpinBox;
