@@ -37,6 +37,7 @@ static void perfLog(const QString& msg) {
 #include <QFile>
 #include <QTextStream>
 #include <QDateTime>
+#include <QApplication>
 #include <cmath>
 
 // Color constants
@@ -493,7 +494,8 @@ void BlueprintView::removeMeasurement(int measurementId)
             delete item;
         }
         m_measurementGraphics.remove(measurementId);
-        
+        m_countPoints.remove(measurementId);
+
         // Clear highlight if this was a highlighted measurement
         m_highlightedMeasurementIds.remove(measurementId);
         m_unassignedMeasurementIds.remove(measurementId);
@@ -584,6 +586,9 @@ void BlueprintView::setMeasurementLabel(int measurementId,
                                         const QPointF& anchorScenePos)
 {
     if (!m_scene) return;
+    // Count markers don't get a per-item canvas label (would clutter at high
+    // density) — the type is shown by color + in the tree/tally.
+    if (m_countPoints.contains(measurementId)) return;
 
     // Build the human-readable label. "(unassigned)" is shown in italic when
     // there is no designation yet.
@@ -643,6 +648,9 @@ void BlueprintView::setMeasurementAssigned(int measurementId, bool assigned)
     // Don't override the highlight color if this measurement is currently
     // highlighted via QuoteDock or MeasurementPanel selection.
     if (m_highlightedMeasurementIds.contains(measurementId)) return;
+    // Count markers carry their own per-type color (set at creation); don't
+    // recolor them to the generic line color.
+    if (m_countPoints.contains(measurementId)) return;
 
     const QColor target = assigned ? MEASUREMENT_COLOR : UNASSIGNED_COLOR;
     for (QGraphicsItem* item : m_measurementGraphics[measurementId]) {
@@ -665,6 +673,7 @@ void BlueprintView::clearMeasurements()
         }
     }
     m_measurementGraphics.clear();
+    m_countPoints.clear();
     m_highlightedMeasurementIds.clear();
     m_unassignedMeasurementIds.clear();
     for (auto it = m_measurementLabels.begin(); it != m_measurementLabels.end(); ++it) {
@@ -2361,7 +2370,27 @@ void BlueprintView::mousePressEvent(QMouseEvent* event)
         // In pan/none mode, check if user clicked on a measurement line
         if (event->button() == Qt::LeftButton && m_currentTool == Tool::None) {
             QPointF scenePos = mapToScene(event->pos());
-            
+
+            // Count markers first: a device-pixel distance test against the
+            // stored marker point. Reliable at any zoom (constant-size dots
+            // can't be hit-tested by a fixed scene rect). Counts sit on top.
+            {
+                const double scale = transform().m11();
+                const double sceneTol = (scale > 1e-6) ? (10.0 / scale) : 10.0;
+                int hitId = -1;
+                double bestD = sceneTol;
+                for (auto it = m_countPoints.cbegin(); it != m_countPoints.cend(); ++it) {
+                    const double d = MathUtils::distance(scenePos, it.value());
+                    if (d <= bestD) { bestD = d; hitId = it.key(); }
+                }
+                if (hitId >= 0) {
+                    const bool ctrl = event->modifiers().testFlag(Qt::ControlModifier);
+                    emit measurementClicked(hitId, ctrl);
+                    event->accept();
+                    return;
+                }
+            }
+
             // Use a larger hit area (15 pixels) for easier clicking
             const double hitTolerance = 15.0;
             QRectF hitRect(scenePos.x() - hitTolerance, scenePos.y() - hitTolerance,
@@ -2451,6 +2480,16 @@ void BlueprintView::mousePressEvent(QMouseEvent* event)
             return;
         }
         
+        // Count tool: each left-click drops one tally marker at the RAW click
+        // point (no snap, no temp-point chain). The tool stays armed for rapid
+        // placement; placement goes through this non-pan branch so it can never
+        // start a pan.
+        if (m_currentTool == Tool::Count) {
+            finishCountMeasurement(scenePos);
+            event->accept();
+            return;
+        }
+
         // Perform snap calculation at click time (important for first click).
         // Honor Shift as the "don't snap" override.
         QPointF clickPos = scenePos;
@@ -2701,6 +2740,14 @@ void BlueprintView::mouseDoubleClickEvent(QMouseEvent* event)
         if (m_tempPoints.size() >= 3) {
             finishAreaMeasurement();
         }
+        event->accept();
+        return;
+    }
+
+    // Count: swallow the double-click so it can't trigger any base-class
+    // selection. The first click already placed a marker; finishCountMeasurement
+    // de-dupes any same-spot second press.
+    if (m_currentTool == Tool::Count) {
         event->accept();
         return;
     }
@@ -2960,6 +3007,39 @@ void BlueprintView::finishLineMeasurement()
     }
 }
 
+void BlueprintView::finishCountMeasurement(const QPointF& scenePos)
+{
+    CrashHandler::setLastAction("BlueprintView::finishCountMeasurement");
+    try {
+        // De-dupe a fast double-click at the same spot so it never drops two
+        // markers. Distance is in DEVICE pixels (zoom-independent), within the
+        // platform's double-click interval.
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        if (m_lastCountTimeMs > 0
+            && (now - m_lastCountTimeMs) < QApplication::doubleClickInterval()) {
+            const double devDist = MathUtils::distance(scenePos, m_lastCountPoint) * transform().m11();
+            if (devDist < 6.0) {
+                return;  // accidental double-drop — ignore
+            }
+        }
+        m_lastCountPoint = scenePos;
+        m_lastCountTimeMs = now;
+
+        QVector<QPointF> pt;
+        pt.append(scenePos);
+        // Count needs no calibration; length is 0, qty is the tally (set later).
+        Measurement measurement(m_nextMeasurementId++, MeasurementType::Count, pt, 0.0);
+
+        // Stay armed for rapid placement — do NOT switch back to Pan/Select.
+        emit measurementCompleted(measurement);
+        emit liveMeasurementChanged(0.0);
+    } catch (const std::exception& e) {
+        qWarning() << "[CRASH-GUARD] Exception in finishCountMeasurement:" << e.what();
+    } catch (...) {
+        qWarning() << "[CRASH-GUARD] Unknown exception in finishCountMeasurement";
+    }
+}
+
 void BlueprintView::finishRectangleMeasurement()
 {
     CrashHandler::setLastAction("BlueprintView::finishRectangleMeasurement");
@@ -3133,6 +3213,21 @@ void BlueprintView::finishPolylineMeasurement()
     }
 }
 
+// A stable color per count designation so different count types are visually
+// distinguishable on the sheet. Fixed palette — collisions are acceptable (the
+// type is also shown in the tree and tally).
+static QColor countColorFor(const QString& designation)
+{
+    static const QColor palette[] = {
+        QColor(0x22, 0x66, 0xdd), QColor(0xdd, 0x22, 0x66), QColor(0x22, 0xaa, 0x55),
+        QColor(0xcc, 0x7a, 0x00), QColor(0x7a, 0x33, 0xcc), QColor(0x00, 0x99, 0xaa),
+        QColor(0xaa, 0x33, 0x22), QColor(0x55, 0x77, 0x00)
+    };
+    const int n = int(sizeof(palette) / sizeof(palette[0]));
+    const uint h = qHash(designation.toUpper());
+    return palette[h % uint(n)];
+}
+
 void BlueprintView::createMeasurementGraphics(const Measurement& measurement)
 {
     // Safety check
@@ -3160,6 +3255,26 @@ void BlueprintView::createMeasurementGraphics(const Measurement& measurement)
     QPen linePen(restColor, 2);
     const double pointRadius = 3.0;
     const bool isArea = (measurement.type() == MeasurementType::Area);
+
+    // Count marker: a single constant-screen-size dot (so it never shrinks to
+    // nothing when zoomed out), colored by type, amber if untyped. Record its
+    // scene point for the device-distance hit-test in mousePressEvent.
+    if (measurement.type() == MeasurementType::Count) {
+        const QPointF pt = points.first();
+        const QColor c = isUnassigned ? UNASSIGNED_COLOR : countColorFor(measurement.size());
+        const double r = 6.0;
+        auto* dot = new QGraphicsEllipseItem(-r, -r, r * 2, r * 2);
+        dot->setBrush(QBrush(c));
+        dot->setPen(QPen(Qt::black, 1.5));
+        dot->setFlag(QGraphicsItem::ItemIgnoresTransformations, true);
+        dot->setPos(pt);
+        dot->setZValue(51);
+        m_scene->addItem(dot);
+        items.append(dot);
+        m_countPoints[measurement.id()] = pt;
+        m_measurementGraphics[measurement.id()] = items;
+        return;
+    }
 
     // Area: fill the polygon with a translucent tint of the resting color, in
     // addition to the perimeter lines. Makes mesh / plate cuts obvious.

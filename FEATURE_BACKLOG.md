@@ -8,8 +8,8 @@ is here to stop that.
 Status key:  `[ ]` planned · `[~]` designing · `[>]` building · `[x]` done · `[v]` verified by user
 
 ## Measurement / quantity
-1. `[~]` **Count tool** — drop a marker per item (bolts, clips, keeper doors, pad eyes,
-   hangers, shift-door trucks), tagged by type, auto-tally as EA. *(TOP — biggest gap.)*
+1. `[x]` **Count tool** — BUILT (awaiting user verify). Drop a marker per item, tagged by
+   type, auto-tally as EA. *(TOP — biggest gap.)*
 2. `[ ]` **Area deduction / cutout** — subtract openings (doors/windows) from an area → net SF.
 3. `[ ]` **Copy / duplicate a measurement** — stamp a panel into repeated bays.
 4. `[ ]` **"Typical of N" multiplier** — tag one measured item as typ. of N; totals scale.
@@ -36,5 +36,17 @@ Status key:  `[ ]` planned · `[~]` designing · `[>]` building · `[x]` done ·
 ---
 ## Design notes (filled in per feature, before building)
 
-### 1. Count tool
-_Design pass in progress (study existing tool interaction → design → adversarial click-bug review)._
+### 1. Count tool  — DESIGN LOCKED (building)
+Interaction:
+- Count toolbar tool (Tool::Count); crosshair cursor; NOT a snap/measure tool (free points, no PPI guard, works on uncalibrated page); action disabled when no page open.
+- Single left-click drops one marker at raw mapToScene (no snap). Press goes through the non-pan branch so it can't pan. Double-click de-duped by SCREEN distance + time so a fast double-click never double-drops. Tool stays armed (drop a row of bolts); Esc disarms to Pan/Select.
+- Marker = ellipse, ItemIgnoresTransformations, fixed ~6px screen radius, z=51; amber if untyped, fixed per-designation palette color if typed. Hit-test by device-px tolerance + point-distance vs stored marker point (don't rely on scene->items()).
+- Type = the active-shape combo, filtered to countDesignations() (shapeType=COUNT, editable so user can type custom). Active type always shown. Per-tool memory: m_lastCountShape (sticky + persisted).
+- Tally = dedicated QLabel "Assembly ▸ TYPE: N" (not the shared transient status line).
+- One click = one undo (stamp designation onto the TakeoffItem BEFORE AddTakeoffItemCommand).
+- Persisted as TakeoffItem kind=Count, one point, qty (default 1), length=0, weight/material cost forced 0. Rolls into the active assembly + QuoteDock as EA.
+- Select/delete via Pan/Select + Ctrl (reuses measurementClicked multi-select).
+
+USER DECISIONS (locked): (1) one click = one EA, edit qty in Properties for "many at one spot"; (2) v1 = count-only tally, NO $/each pricing yet; (3) v1 = delete-and-replace, drag-to-move is v2.
+
+v2 backlog: $/each pricing (shapeRatesEach + QuoteDock cost column); drag-to-move (measurementMoved + MoveTakeoffItemCommand + click-vs-drag threshold); ordinal number glyph on markers.

@@ -437,7 +437,8 @@ QStringList Project::linearDesignations() const
 {
     QStringList out;
     for (const ProjectDatabase::Shape& s : m_db->getAllShapes()) {
-        if (s.shapeType != QStringLiteral("MESH") && s.shapeType != QStringLiteral("PLATE")) {
+        if (s.shapeType != QStringLiteral("MESH") && s.shapeType != QStringLiteral("PLATE")
+            && s.shapeType != QStringLiteral("COUNT")) {
             out.append(s.designation);
         }
     }
@@ -449,6 +450,17 @@ QStringList Project::areaDesignations() const
     QStringList out;
     for (const ProjectDatabase::Shape& s : m_db->getAllShapes()) {
         if (s.shapeType == QStringLiteral("MESH") || s.shapeType == QStringLiteral("PLATE")) {
+            out.append(s.designation);
+        }
+    }
+    return out;
+}
+
+QStringList Project::countDesignations() const
+{
+    QStringList out;
+    for (const ProjectDatabase::Shape& s : m_db->getAllShapes()) {
+        if (s.shapeType == QStringLiteral("COUNT")) {
             out.append(s.designation);
         }
     }

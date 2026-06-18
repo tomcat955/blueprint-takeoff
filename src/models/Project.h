@@ -195,6 +195,7 @@ public:
     // when the user picks Line/Polyline vs Area.
     QStringList linearDesignations() const;
     QStringList areaDesignations() const;
+    QStringList countDesignations() const;  // shapeType == COUNT (EA tally items)
 
     /**
      * @brief Get shape types for filtering.

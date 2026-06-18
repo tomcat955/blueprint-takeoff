@@ -46,7 +46,8 @@ enum class Tool
     Polyline,   // Polyline measurement tool
     Area,       // Area (closed polygon) measurement tool
     Rectangle,  // Rectangle area (two-click, axis-aligned)
-    Text        // Text annotation tool
+    Text,       // Text annotation tool
+    Count       // Count tool (single-click tally markers)
 };
 
 /**
@@ -631,6 +632,8 @@ private:
     void finishPolylineMeasurement();
     void finishAreaMeasurement();
     void finishRectangleMeasurement();
+    // Count tool: drop one tally marker at scenePos (no snap, stays armed).
+    void finishCountMeasurement(const QPointF& scenePos);
     void createMeasurementGraphics(const Measurement& measurement);
     double calculateCurrentLength() const;
     void displayPixmap(const QPixmap& pixmap);
@@ -709,6 +712,11 @@ private:
     // Permanent measurement graphics
     // Map from measurement ID to list of graphics items
     QMap<int, QVector<QGraphicsItem*>> m_measurementGraphics;
+    // Count markers: id -> scene point, for a reliable device-distance hit-test
+    // (constant-screen-size dots can't be hit-tested by scene rect at all zooms).
+    QMap<int, QPointF> m_countPoints;
+    QPointF m_lastCountPoint;       // last placed count, for double-click de-dupe
+    qint64 m_lastCountTimeMs = 0;
     QSet<int> m_highlightedMeasurementIds;
     // IDs that currently have no designation assigned -> render in
     // UNASSIGNED_COLOR when not highlighted.

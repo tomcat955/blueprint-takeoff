@@ -30,7 +30,8 @@ public:
     enum Kind {
         Line,
         Polyline,
-        Area       // Closed polygon — m_lengthInches stores area in sq in
+        Area,      // Closed polygon — m_lengthInches stores area in sq in
+        Count      // Single-point tally marker — m_lengthInches unused, m_qty is the count
     };
 
     TakeoffItem();

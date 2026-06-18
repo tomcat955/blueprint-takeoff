@@ -207,6 +207,7 @@ void QuoteDock::updateFromSnapshot(const Project::QuoteSummarySnapshot& snapshot
         double totalCost = 0.0;
         QSet<int> itemIds;
         bool isAreaMaterial = false;  // true for MESH/PLATE rows -> show sqft
+        bool isCount = false;         // true for Count rows -> show EA
         QString shapeType;
     };
     QMap<QString, DesignationGroup> groups;
@@ -228,6 +229,7 @@ void QuoteDock::updateFromSnapshot(const Project::QuoteSummarySnapshot& snapshot
             double lbPerFt = 0.0;
             double weightLb = 0.0;
             double cost = 0.0;
+            bool isCount = false;
         };
         QVector<Child> children;
         QSet<int> itemIds;
@@ -249,6 +251,7 @@ void QuoteDock::updateFromSnapshot(const Project::QuoteSummarySnapshot& snapshot
         const int itemQty = item.qty() > 0 ? item.qty() : 1;
         const double rawSize = item.getLengthForPricing();  // sqin for Area, in for Line/Polyline
         const bool isArea = (item.kind() == TakeoffItem::Area);
+        const bool isCount = (item.kind() == TakeoffItem::Count);
         const QString shapeType = (item.shapeId() > 0)
             ? snapshot.shapeTypes.value(item.shapeId(), QString())
             : QString();
@@ -301,6 +304,7 @@ void QuoteDock::updateFromSnapshot(const Project::QuoteSummarySnapshot& snapshot
             child.lbPerFt   = rateColumn;
             child.weightLb  = pieceWeight;
             child.cost      = pieceCost;
+            child.isCount   = isCount;
             r.children.append(child);
             continue;
         }
@@ -310,6 +314,7 @@ void QuoteDock::updateFromSnapshot(const Project::QuoteSummarySnapshot& snapshot
             groups[key].designation = key;
             groups[key].wLbPerFt = rateColumn;
             groups[key].isAreaMaterial = isArea;
+            groups[key].isCount = isCount;
             groups[key].shapeType = shapeType;
         }
         DesignationGroup& g = groups[key];
@@ -354,7 +359,11 @@ void QuoteDock::updateFromSnapshot(const Project::QuoteSummarySnapshot& snapshot
 
         // Unit-aware formatting.
         QString totalStr, rateStr, weightStr;
-        if (g.isAreaMaterial) {
+        if (g.isCount) {
+            totalStr  = QString("%1 EA").arg(g.qty);
+            rateStr   = "--";
+            weightStr = "--";
+        } else if (g.isAreaMaterial) {
             totalStr = std::isfinite(g.totalLengthFt)
                 ? QString("%1 sqft").arg(g.totalLengthFt, 0, 'f', 2) : "0 sqft";
             if (g.shapeType == "MESH") {
@@ -443,9 +452,12 @@ void QuoteDock::updateFromSnapshot(const Project::QuoteSummarySnapshot& snapshot
             auto* child = new QTreeWidgetItem(node);
             child->setText(0, c.designation);
             child->setText(1, QString::number(c.qty));
-            child->setText(2, QString::number(c.lengthFt, 'f', 2));
-            child->setText(3, c.lbPerFt > 0 ? QString::number(c.lbPerFt, 'f', 2) : "-");
-            child->setText(4, c.weightLb > 0 ? QString::number(c.weightLb, 'f', 1) : "-");
+            child->setText(2, c.isCount ? QString("%1 EA").arg(c.qty)
+                                        : QString::number(c.lengthFt, 'f', 2));
+            child->setText(3, c.isCount ? QStringLiteral("--")
+                                        : (c.lbPerFt > 0 ? QString::number(c.lbPerFt, 'f', 2) : "-"));
+            child->setText(4, c.isCount ? QStringLiteral("--")
+                                        : (c.weightLb > 0 ? QString::number(c.weightLb, 'f', 1) : "-"));
             child->setText(5, QString::number(pricePerLb, 'f', 2));
             child->setText(6, c.cost > 0 ? QString::number(c.cost, 'f', 2) : "-");
             QSet<int> oneId;

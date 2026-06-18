@@ -542,7 +542,10 @@ void MainWindow::createToolBar()
                 // every other tool gets Linear (W, HSS, etc.).
                 if (m_itemsPanel && m_project.isOpen()) {
                     const Tool t = m_blueprintView ? m_blueprintView->currentTool() : Tool::None;
-                    if (t == Tool::Area || t == Tool::Rectangle) {
+                    if (t == Tool::Count) {
+                        m_itemsPanel->setAvailableDesignations(m_project.countDesignations());
+                        m_itemsPanel->setActiveShape(m_lastCountShape);    // restore this tool's count type
+                    } else if (t == Tool::Area || t == Tool::Rectangle) {
                         m_itemsPanel->setAvailableDesignations(m_project.areaDesignations());
                         m_itemsPanel->setActiveShape(m_lastAreaShape);     // restore this tool's mesh
                     } else {
@@ -608,6 +611,17 @@ void MainWindow::createToolBar()
     m_measureButton->setPopupMode(QToolButton::InstantPopup);
     m_measureButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
     m_toolBar->addWidget(m_measureButton);
+
+    m_toolBar->addSeparator();
+
+    // ========== COUNT ==========
+    m_countAction = new QAction("Count", this);
+    m_countAction->setCheckable(true);
+    m_countAction->setStatusTip("Count tool: click to drop a tally marker per item. "
+                                "Stays armed; pick a type in the Shape box.");
+    m_toolGroup->addAction(m_countAction);
+    connect(m_countAction, &QAction::triggered, this, &MainWindow::onToolCount);
+    m_toolBar->addAction(m_countAction);
 
     m_toolBar->addSeparator();
 
@@ -1715,6 +1729,26 @@ void MainWindow::onToolLine()
     updateStatusBar("Line tool: Click two points to measure distance.");
 }
 
+void MainWindow::onToolCount()
+{
+    CrashHandler::setLastAction("MainWindow::onToolCount");
+    if (!m_blueprintView || !m_noneToolAction) {
+        return;
+    }
+    if (m_currentPageId.isEmpty()) {
+        QMessageBox::information(this, "No Page Selected",
+            "Please add and select a page first.");
+        m_noneToolAction->setChecked(true);
+        m_blueprintView->setTool(Tool::None);
+        return;
+    }
+    // No calibration guard — counting needs no scale, so it works on any page.
+    m_lastDrawTool = Tool::Count;
+    m_blueprintView->setTool(Tool::Count);
+    updateStatusBar("Count tool: click each item to tally. Pick a type in the Shape box. "
+                    "Stays armed — click Pan/Select when done.");
+}
+
 void MainWindow::onToolPolyline()
 {
     CrashHandler::setLastAction("MainWindow::onToolPolyline");
@@ -1913,43 +1947,49 @@ void MainWindow::onMeasurementCompleted(const Measurement& measurement)
             case MeasurementType::Line:     k = TakeoffItem::Line; break;
             case MeasurementType::Polyline: k = TakeoffItem::Polyline; break;
             case MeasurementType::Area:     k = TakeoffItem::Area; break;
+            case MeasurementType::Count:    k = TakeoffItem::Count; break;
             default:                        k = TakeoffItem::Line; break;
         }
         item.setKind(k);
     }
+    const bool isCount = (item.kind() == TakeoffItem::Count);
     item.setPoints(measurement.points());
     item.setLengthInches(measurement.lengthInches());
     item.setMeasuredLengthIn(measurement.lengthInches());  // Store explicitly
     item.setQty(1);
 
-    // Task 3: If the user has an assembly folder (or a leaf already inside one)
-    // selected in the items-panel tree, route the new item into that assembly.
-    // currentAssemblyId() returns >=0 when a tree node resolves to an assembly,
-    // -1 when nothing useful is selected (in which case addTakeoffItemInternal
-    // falls back to the assembly dropdown's activeAssemblyId()).
+    // Task 3: route the new item into the assembly the user is working in.
     if (m_itemsPanel) {
         const int treeAsm = m_itemsPanel->currentAssemblyId();
         if (treeAsm >= 0) {
             item.setAssemblyId(treeAsm);
         }
     }
-    qDebug() << "[PERF] Item created:" << perfTimer.elapsed() << "ms";
 
-    // Add to project FIRST (gets ID assigned) - line appears immediately
+    // The active "Shape:" type to auto-tag this item with.
+    const QString activeShape = m_itemsPanel ? m_itemsPanel->activeShape() : QString();
+    const bool autoApplied = !activeShape.isEmpty();
+
+    // Counts stamp their type onto the item BEFORE it is persisted, so a placed-
+    // and-tagged count is a SINGLE undo entry (one Ctrl+Z = one bolt). Lines keep
+    // their existing tag-as-a-second-step behavior below.
+    if (isCount && autoApplied) {
+        const auto shape = m_project.getShapeByDesignation(activeShape);
+        item.setDesignation(activeShape);
+        item.setShapeId(shape.id);
+    }
+
+    // Add to project FIRST (gets ID assigned) - item appears immediately
     addTakeoffItemInternal(item);
-    qDebug() << "[PERF] Item saved to DB:" << perfTimer.elapsed() << "ms";
 
     // Push undo command
     if (m_undoStack) {
         m_undoStack->push(new AddTakeoffItemCommand(this, item));
     }
 
-    // Active shape: if the items panel has a designation selected in its
-    // "Shape:" combobox, apply it to the new item so the user doesn't have to
-    // retype the designation for every line in a run.
-    const QString activeShape = m_itemsPanel ? m_itemsPanel->activeShape() : QString();
-    const bool autoApplied = !activeShape.isEmpty();
-    if (autoApplied) {
+    // Lines/areas: auto-tag as a second step so the user doesn't retype the
+    // designation for every piece in a run.
+    if (!isCount && autoApplied) {
         TakeoffItem* live = m_project.findTakeoffItem(item.id());
         if (live) {
             const QString oldDes = live->designation();
@@ -1968,37 +2008,59 @@ void MainWindow::onMeasurementCompleted(const Measurement& measurement)
         }
     }
 
-    // Auto-select the new item and focus designation field
-    if (m_itemsPanel) {
+    // Auto-select the new item and focus the designation field. Skipped for
+    // counts: jumping the tree selection and stealing focus on every click would
+    // wreck a rapid counting run.
+    if (m_itemsPanel && !isCount) {
         m_itemsPanel->selectMeasurement(item.id());
     }
-    if (m_propertiesDock && !autoApplied) {
+    if (m_propertiesDock && !autoApplied && !isCount) {
         // Only steal focus when nothing was auto-applied — otherwise the user
         // is probably about to draw another piece in a row.
         m_propertiesDock->focusDesignationField();
     }
-    
-    // Sticky Tool: if the user has Sticky Tool enabled (default) and the last
-    // active drawing tool was Line or Polyline, immediately re-activate that
-    // tool so the user can keep drawing without a toolbar trip. Otherwise
-    // fall back to pan mode like before.
+
+    // Sticky Tool: re-activate the last drawing tool so the user keeps drawing
+    // without a toolbar trip. Count ALWAYS stays armed (rapid placement is the
+    // whole point) — the view is already Tool::Count, so just keep the button lit.
     const bool stickyOn = m_stickyToolAction && m_stickyToolAction->isChecked();
-    if (stickyOn && m_lastDrawTool == Tool::Line && m_lineAction) {
+    if (isCount) {
+        if (m_countAction) m_countAction->setChecked(true);
+    } else if (stickyOn && m_lastDrawTool == Tool::Line && m_lineAction) {
         m_lineAction->setChecked(true);
         m_blueprintView->setTool(Tool::Line);
     } else if (stickyOn && m_lastDrawTool == Tool::Polyline && m_polylineAction) {
         m_polylineAction->setChecked(true);
         m_blueprintView->setTool(Tool::Polyline);
     }
-    // Area + Rectangle intentionally NOT re-activated by Sticky Tool. After a
-    // closed shape lands, the user almost always wants to look at it before
-    // drawing another. Sticky would create confusion ("why does it keep
-    // expanding the polygon?").
+    // Area + Rectangle intentionally NOT re-activated by Sticky Tool.
     else if (m_noneToolAction) {
         m_noneToolAction->setChecked(true);
     }
+
+    // Counts need no OCR/dimension detection. Roll into the quote and show the
+    // running tally (last status message, so nothing stomps it), then return.
+    if (isCount) {
+        updateQuoteSummary();
+        const int asmId = item.assemblyId();
+        int n = 0;
+        for (const TakeoffItem& t : m_project.takeoffItemsForAssembly(asmId)) {
+            if (t.kind() == TakeoffItem::Count
+                && t.designation().compare(activeShape, Qt::CaseInsensitive) == 0) {
+                n += t.qty();
+            }
+        }
+        QString asmLabel = "Standalone";
+        if (asmId > 0) {
+            if (const Assembly* a = m_project.findAssembly(asmId)) asmLabel = a->mark();
+        }
+        const QString typeLabel = activeShape.isEmpty() ? QStringLiteral("(untyped)") : activeShape;
+        updateStatusBar(QString("%1  ▸  %2:  %3").arg(asmLabel, typeLabel).arg(n));
+        return;
+    }
+
     qDebug() << "[PERF] UI updated:" << perfTimer.elapsed() << "ms";
-    
+
     // Run OCR detection asynchronously in background
     int itemId = item.id();
     QString pageId = item.pageId();
@@ -2426,18 +2488,18 @@ void MainWindow::onActiveShapeChanged(const QString& designation)
 void MainWindow::rememberShapeByType(const QString& designation)
 {
     if (designation.isEmpty()) return;
-    // Classify by case-insensitive membership in the area (MESH/PLATE) list.
-    // (getShapeByDesignation matches case-sensitively, but activeShape() upper-
-    // cases the text while some designations — e.g. the woven-mesh code — are
-    // stored lowercase, so an exact lookup would misclassify them.)
+    // Classify by the active DRAWING tool — reliable even for a free-typed count
+    // type that isn't a stored shape.
+    const Tool t = m_blueprintView ? m_blueprintView->currentTool() : Tool::None;
+    if (t == Tool::Count)                         { m_lastCountShape = designation;  return; }
+    if (t == Tool::Area || t == Tool::Rectangle)  { m_lastAreaShape = designation;   return; }
+    if (t == Tool::Line || t == Tool::Polyline)   { m_lastLinearShape = designation; return; }
+    // No drawing tool active (e.g. editing a selected item's designation in
+    // Pan/Select): fall back to which list the designation belongs to.
     const QString d = designation.toUpper();
-    bool isArea = false;
-    const QStringList areas = m_project.areaDesignations();
-    for (const QString& a : areas) {
-        if (a.toUpper() == d) { isArea = true; break; }
-    }
-    if (isArea) m_lastAreaShape = designation;
-    else        m_lastLinearShape = designation;
+    for (const QString& a : m_project.areaDesignations())  { if (a.toUpper() == d) { m_lastAreaShape = designation;  return; } }
+    for (const QString& c : m_project.countDesignations()) { if (c.toUpper() == d) { m_lastCountShape = designation;  return; } }
+    m_lastLinearShape = designation;
 }
 
 void MainWindow::saveUiState()
@@ -2452,6 +2514,7 @@ void MainWindow::saveUiState()
     db->setProjectSetting("ui_current_page_id", m_currentPageId);
     db->setProjectSetting("ui_last_linear_shape", m_lastLinearShape);
     db->setProjectSetting("ui_last_area_shape", m_lastAreaShape);
+    db->setProjectSetting("ui_last_count_shape", m_lastCountShape);
 }
 
 void MainWindow::restoreUiState()
@@ -2463,6 +2526,7 @@ void MainWindow::restoreUiState()
     // Per-tool shapes.
     m_lastLinearShape = db->getProjectSetting("ui_last_linear_shape", QString());
     m_lastAreaShape   = db->getProjectSetting("ui_last_area_shape", QString());
+    m_lastCountShape  = db->getProjectSetting("ui_last_count_shape", QString());
 
     // Resume into the assembly we left off in (saved active), else the latest-made
     // one (highest id). This is the "jump to the latest panel" behaviour.
@@ -3548,6 +3612,7 @@ void MainWindow::addTakeoffItemInternal(TakeoffItem& item)
         m.setPageId(item.pageId());
         m.setType(item.kind() == TakeoffItem::Line ? MeasurementType::Line
             : item.kind() == TakeoffItem::Area ? MeasurementType::Area
+            : item.kind() == TakeoffItem::Count ? MeasurementType::Count
             : MeasurementType::Polyline);
         m.setPoints(item.points());
         m.setLengthInches(item.lengthInches());
@@ -4313,6 +4378,7 @@ void MainWindow::loadCurrentPage()
             m.setPageId(item.pageId());
             m.setType(item.kind() == TakeoffItem::Line ? MeasurementType::Line
             : item.kind() == TakeoffItem::Area ? MeasurementType::Area
+            : item.kind() == TakeoffItem::Count ? MeasurementType::Count
             : MeasurementType::Polyline);
             m.setPoints(item.points());
             m.setLengthInches(item.lengthInches());
@@ -4427,6 +4493,7 @@ void MainWindow::updateItemsPanelForPage()
         m.setPageId(item.pageId());
         m.setType(item.kind() == TakeoffItem::Line ? MeasurementType::Line
             : item.kind() == TakeoffItem::Area ? MeasurementType::Area
+            : item.kind() == TakeoffItem::Count ? MeasurementType::Count
             : MeasurementType::Polyline);
         m.setPoints(item.points());
         m.setLengthInches(item.lengthInches());
@@ -4456,7 +4523,10 @@ void MainWindow::updateItemDisplay(int itemId)
     Measurement m;
     m.setId(item->id());
     m.setPageId(item->pageId());
-    m.setType(item->kind() == TakeoffItem::Line ? MeasurementType::Line : MeasurementType::Polyline);
+    m.setType(item->kind() == TakeoffItem::Line ? MeasurementType::Line
+        : item->kind() == TakeoffItem::Area ? MeasurementType::Area
+        : item->kind() == TakeoffItem::Count ? MeasurementType::Count
+        : MeasurementType::Polyline);
     m.setPoints(item->points());
     m.setLengthInches(item->lengthInches());
     m.setSize(item->designation());
@@ -4544,6 +4614,16 @@ void MainWindow::seedAreaMaterials()
         const double lbPerSqIn = steelDensityLbPerCuIn * p.thicknessIn;
         const double lbPerSqft = lbPerSqIn * 144.0;
         db->insertAreaShape(p.designation, "PLATE", lbPerSqft, 0.0);
+    }
+
+    // Count item types (EA tally — shapeType COUNT). The Shape box is editable so
+    // users can type their own; these are common fab count items to start from.
+    static const char* const counts[] = {
+        "BOLT", "ANCHOR BOLT", "NUT", "WASHER", "PAD EYE", "CLIP",
+        "HANGER", "HINGE", "LATCH", "STIFFENER", "HOLE", "DOOR"
+    };
+    for (const char* c : counts) {
+        db->insertAreaShape(QString::fromLatin1(c), "COUNT", 0.0, 0.0);
     }
 }
 

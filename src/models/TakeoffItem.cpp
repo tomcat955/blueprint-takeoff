@@ -47,19 +47,25 @@ double TakeoffItem::materialCost(double wLbPerFt, double pricePerLb) const
 QString TakeoffItem::displayString() const
 {
     QString result = kindString();
-    
+
     if (!m_designation.isEmpty()) {
         result += QString(" - %1").arg(m_designation);
     }
-    
+
+    if (m_kind == Count) {
+        // Counts have no length — show the tally as EA.
+        result += QString(" (%1 EA)").arg(m_qty);
+        return result;
+    }
+
     result += QString(" (%1 ft").arg(lengthFeet(), 0, 'f', 2);
-    
+
     if (m_qty > 1) {
         result += QString(" x%1").arg(m_qty);
     }
-    
+
     result += ")";
-    
+
     return result;
 }
 
@@ -69,6 +75,7 @@ QString TakeoffItem::kindString() const
         case Line: return "Line";
         case Polyline: return "Polyline";
         case Area: return "Area";
+        case Count: return "Count";
         default: return "Unknown";
     }
 }

@@ -767,6 +767,7 @@ int ProjectDatabase::insertTakeoffItem(const TakeoffItem& item)
     query.addBindValue(item.pageId());
     query.addBindValue(item.kind() == TakeoffItem::Line ? "Line"
         : item.kind() == TakeoffItem::Area ? "Area"
+        : item.kind() == TakeoffItem::Count ? "Count"
         : "Polyline");
     query.addBindValue(serializePoints(item.points()));
     query.addBindValue(item.lengthInches());
@@ -817,6 +818,7 @@ bool ProjectDatabase::updateTakeoffItem(const TakeoffItem& item)
     query.addBindValue(item.pageId());
     query.addBindValue(item.kind() == TakeoffItem::Line ? "Line"
         : item.kind() == TakeoffItem::Area ? "Area"
+        : item.kind() == TakeoffItem::Count ? "Count"
         : "Polyline");
     query.addBindValue(serializePoints(item.points()));
     query.addBindValue(item.lengthInches());
@@ -879,6 +881,7 @@ TakeoffItem ProjectDatabase::getTakeoffItem(int itemId) const
             const QString kindStr = query.value("kind").toString();
             item.setKind(kindStr == "Line" ? TakeoffItem::Line
                 : kindStr == "Area" ? TakeoffItem::Area
+                : kindStr == "Count" ? TakeoffItem::Count
                 : TakeoffItem::Polyline);
         }
         item.setPoints(deserializePoints(query.value("points").toString()));
@@ -928,6 +931,7 @@ QVector<TakeoffItem> ProjectDatabase::getTakeoffItemsForPage(const QString& page
             const QString kindStr = query.value("kind").toString();
             item.setKind(kindStr == "Line" ? TakeoffItem::Line
                 : kindStr == "Area" ? TakeoffItem::Area
+                : kindStr == "Count" ? TakeoffItem::Count
                 : TakeoffItem::Polyline);
         }
             item.setPoints(deserializePoints(query.value("points").toString()));
@@ -977,6 +981,7 @@ QVector<TakeoffItem> ProjectDatabase::getAllTakeoffItems() const
             const QString kindStr = query.value("kind").toString();
             item.setKind(kindStr == "Line" ? TakeoffItem::Line
                 : kindStr == "Area" ? TakeoffItem::Area
+                : kindStr == "Count" ? TakeoffItem::Count
                 : TakeoffItem::Polyline);
         }
         item.setPoints(deserializePoints(query.value("points").toString()));

@@ -130,6 +130,7 @@ private slots:
     void onToolArea();
     void onToolRectangle();
     void onToolText();
+    void onToolCount();
 
     // Text annotation slots
     void onTextAnnotationChanged(const TextAnnotation& annotation);
@@ -467,6 +468,7 @@ private:
     // restores each tool's own last designation instead of one shared value.
     QString m_lastLinearShape;
     QString m_lastAreaShape;
+    QString m_lastCountShape;
     // Persisted working state (saved into the project file): which assembly/page
     // you were in and your per-tool shapes, so reopening resumes where you left
     // off. The flag suppresses saving while we're applying a restore.
@@ -509,6 +511,7 @@ private:
     QAction* m_areaAction;
     QAction* m_rectangleAction;
     QAction* m_textAction;  // Text annotation tool
+    QAction* m_countAction = nullptr;  // Count tally tool
     QActionGroup* m_toolGroup;
     
     // Toolbar dropdown menus

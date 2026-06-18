@@ -175,7 +175,15 @@ QTreeWidgetItem* MeasurementPanel::makeItemNode(const Measurement& m)
         : m.size();
     node->setText(0, label);
     QString lengthStr;
-    if (m.type() == MeasurementType::Area) {
+    if (m.type() == MeasurementType::Count) {
+        // Counts have no length — show the tally (EA). qty lives on the
+        // TakeoffItem (Measurement has none), so look it up.
+        int qty = 1;
+        if (m_project) {
+            if (const TakeoffItem* it = m_project->findTakeoffItem(m.id())) qty = it->qty();
+        }
+        lengthStr = QString("%1 EA").arg(qty);
+    } else if (m.type() == MeasurementType::Area) {
         // m.lengthInches() stores square inches for area items.
         const double sqft = m.lengthInches() / 144.0;
         lengthStr = QString("%1 sqft").arg(sqft, 0, 'f', 2);
@@ -250,7 +258,10 @@ void MeasurementPanel::refreshTree()
         for (const TakeoffItem& it : children) {
             Measurement m;
             m.setId(it.id());
-            m.setType(it.kind() == TakeoffItem::Line ? MeasurementType::Line : MeasurementType::Polyline);
+            m.setType(it.kind() == TakeoffItem::Line ? MeasurementType::Line
+                : it.kind() == TakeoffItem::Area ? MeasurementType::Area
+                : it.kind() == TakeoffItem::Count ? MeasurementType::Count
+                : MeasurementType::Polyline);
             m.setLengthInches(it.lengthInches());
             m.setSize(it.designation());
             QTreeWidgetItem* child = makeItemNode(m);
@@ -269,7 +280,10 @@ void MeasurementPanel::refreshTree()
     for (const TakeoffItem& it : standalone) {
         Measurement m;
         m.setId(it.id());
-        m.setType(it.kind() == TakeoffItem::Line ? MeasurementType::Line : MeasurementType::Polyline);
+        m.setType(it.kind() == TakeoffItem::Line ? MeasurementType::Line
+                : it.kind() == TakeoffItem::Area ? MeasurementType::Area
+                : it.kind() == TakeoffItem::Count ? MeasurementType::Count
+                : MeasurementType::Polyline);
         m.setLengthInches(it.lengthInches());
         m.setSize(it.designation());
         QTreeWidgetItem* child = makeItemNode(m);
