@@ -10,7 +10,14 @@ Status key:  `[ ]` planned · `[~]` designing · `[>]` building · `[x]` done ·
 ## Measurement / quantity
 1. `[x]` **Count tool** — BUILT (awaiting user verify). Drop a marker per item, tagged by
    type, auto-tally as EA. *(TOP — biggest gap.)*
-2. `[ ]` **Area deduction / cutout** — subtract openings (doors/windows) from an area → net SF.
+2. `[>]` **Area deduction / cutout** — DESIGN LOCKED (building). Dedicated **Deduct** tool draws
+   an opening (polygon/rect, like Area) flagged isDeduction; shares Area shape memory; tag =
+   the material it cuts; subtracts by designation. Red hatched fill + "−" badge; net SF from one
+   calc, agrees in tree/quote/assembly/grand-total. Net floors at 0 (can't over-cut) + red warning
+   when deduct>gross; <1 sqft rejected as mis-click; deductions aren't "pieces"; one draw = one undo.
+   DB: add `is_deduction` column + migration + 3 readers (silent-overcount risk). DECISIONS (locked):
+   dedicated tool; net caps at 0 + warn (not show-negative); tool-only (no Properties checkbox).
+   v2: true geometric edge-snap clip; mark-existing-area-as-deduction.
 3. `[ ]` **Copy / duplicate a measurement** — stamp a panel into repeated bays.
 4. `[ ]` **"Typical of N" multiplier** — tag one measured item as typ. of N; totals scale.
 5. `[ ]` **Angle / pitch tool** — miter angle, rise/run for stairs, raked walls, bevels.

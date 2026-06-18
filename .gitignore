@@ -1,5 +1,7 @@
 # Build directories
 build/
+# Packaged release artifacts (installer/zip live on GitHub Releases, not in git)
+dist/
 CMakeFiles/
 CMakeCache.txt
 *.cmake

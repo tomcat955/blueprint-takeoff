@@ -20,7 +20,7 @@ required for the app).
 ## Step 1 — Clone the repo
 
 ```bash
-git clone https://github.com/xxhalflifexx-source/blueprint-takeoff.git quoting
+git clone https://github.com/tomcat955/blueprint-takeoff.git quoting
 cd quoting
 ```
 

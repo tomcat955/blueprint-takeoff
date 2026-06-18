@@ -545,7 +545,7 @@ void MainWindow::createToolBar()
                     if (t == Tool::Count) {
                         m_itemsPanel->setAvailableDesignations(m_project.countDesignations());
                         m_itemsPanel->setActiveShape(m_lastCountShape);    // restore this tool's count type
-                    } else if (t == Tool::Area || t == Tool::Rectangle) {
+                    } else if (t == Tool::Area || t == Tool::Rectangle || t == Tool::Deduct) {
                         m_itemsPanel->setAvailableDesignations(m_project.areaDesignations());
                         m_itemsPanel->setActiveShape(m_lastAreaShape);     // restore this tool's mesh
                     } else {
@@ -596,6 +596,13 @@ void MainWindow::createToolBar()
     m_toolGroup->addAction(m_rectangleAction);
     connect(m_rectangleAction, &QAction::triggered, this, &MainWindow::onToolRectangle);
 
+    m_deductAction = new QAction("Deduct (cutout)", this);
+    m_deductAction->setCheckable(true);
+    m_deductAction->setStatusTip("Deduct an opening (door/window) from a material's net SF: "
+                                 "set the Shape box to that material, then draw the hole.");
+    m_toolGroup->addAction(m_deductAction);
+    connect(m_deductAction, &QAction::triggered, this, &MainWindow::onToolDeduct);
+
     // Create Measure dropdown menu
     m_measureMenu = new QMenu(this);
     m_measureMenu->addAction(m_lineAction);
@@ -603,6 +610,8 @@ void MainWindow::createToolBar()
     m_measureMenu->addAction(m_polylineAction);
     m_measureMenu->addAction(m_areaAction);
     m_measureMenu->addAction(m_rectangleAction);
+    m_measureMenu->addSeparator();
+    m_measureMenu->addAction(m_deductAction);
 
     // Create Measure button with dropdown
     m_measureButton = new QToolButton(this);
@@ -876,6 +885,10 @@ void MainWindow::connectSignals()
             this, &MainWindow::onToolCancelled);
     connect(m_blueprintView, &BlueprintView::measurementClicked,
             this, &MainWindow::onMeasurementClickedInView);
+    connect(m_blueprintView, &BlueprintView::measurementContextMenuRequested,
+            this, &MainWindow::onMeasurementContextMenu);
+    connect(m_blueprintView, &BlueprintView::canvasContextMenuRequested,
+            this, &MainWindow::onCanvasContextMenu);
     connect(m_blueprintView, &BlueprintView::dimensionSuggested,
             this, &MainWindow::onDimensionSuggested);
     connect(m_blueprintView, &BlueprintView::pdfLinesReady,
@@ -1805,6 +1818,31 @@ void MainWindow::onToolArea()
     updateStatusBar("Area tool: Click vertices of the polygon, double-click to close.");
 }
 
+void MainWindow::onToolDeduct()
+{
+    CrashHandler::setLastAction("MainWindow::onToolDeduct");
+    if (!m_blueprintView || !m_noneToolAction) return;
+    if (m_currentPageId.isEmpty()) {
+        QMessageBox::information(this, "No Page Selected",
+            "Please add and select a page first.");
+        m_noneToolAction->setChecked(true);
+        m_blueprintView->setTool(Tool::None);
+        return;
+    }
+    Page* page = m_project.findPage(m_currentPageId);
+    if (!page || !page->calibration().isCalibrated()) {
+        QMessageBox::information(this, "Calibration Required",
+            "Please calibrate this page first using the Calibrate tool.");
+        m_noneToolAction->setChecked(true);
+        m_blueprintView->setTool(Tool::None);
+        return;
+    }
+    m_lastDrawTool = Tool::Deduct;
+    m_blueprintView->setTool(Tool::Deduct);
+    updateStatusBar("Deduct tool: set the Shape box to the material you're cutting, then "
+                    "draw the opening (click corners, double-click to close).");
+}
+
 void MainWindow::onToolRectangle()
 {
     CrashHandler::setLastAction("MainWindow::onToolRectangle");
@@ -2184,6 +2222,118 @@ void MainWindow::onMeasurementClickedInView(int itemId, bool addToSelection)
     m_itemsPanel->selectMeasurement(itemId);  // triggers onItemSelected via signal
 }
 
+void MainWindow::onMeasurementContextMenu(int itemId, const QPoint& globalPos)
+{
+    if (!m_itemsPanel) return;
+    const TakeoffItem* clicked = m_project.findTakeoffItem(itemId);
+    if (!clicked) return;
+
+    // If the right-clicked part isn't already in the current multi-selection,
+    // single-select it so the menu acts on what was actually clicked. If it IS
+    // part of a multi-selection, keep the whole selection (act on all selected).
+    const QSet<int> priorSel = m_itemsPanel->selectedMeasurementIdSet();
+    if (!priorSel.contains(itemId)) {
+        m_itemsPanel->selectMeasurement(itemId);   // also refreshes Properties + highlight
+    }
+    QList<int> ids = m_itemsPanel->selectedMeasurementIds();
+    if (ids.isEmpty()) ids << itemId;               // defensive
+    const int n = ids.size();
+    const bool multi = n > 1;
+    const int asmId = clicked->assemblyId();         // 0 == standalone (not in an assembly)
+
+    QMenu menu(this);
+
+    QAction* desigAct = menu.addAction(multi
+        ? QString("Set designation / shape for %1 items...").arg(n)
+        : QString("Set designation / shape..."));
+    QAction* qtyAct = menu.addAction(multi
+        ? QString("Set quantity for %1 items...").arg(n)
+        : QString("Set quantity..."));
+    // Notes overwrite all selected with the same text, so only offer it single.
+    QAction* notesAct = multi ? nullptr : menu.addAction("Edit notes...");
+
+    menu.addSeparator();
+
+    QAction* moveAct = menu.addAction(multi
+        ? QString("Move %1 items to assembly...").arg(n)
+        : QString("Move to assembly..."));
+    // 'mark' and assembly qty live on the Assembly, not the part — only meaningful
+    // when this part is inside one. Gray out for standalone parts.
+    QAction* renameAsmAct = menu.addAction("Rename assembly / set mark...");
+    QAction* asmQtyAct    = menu.addAction("Set assembly quantity...");
+    renameAsmAct->setEnabled(asmId > 0);
+    asmQtyAct->setEnabled(asmId > 0);
+
+    menu.addSeparator();
+
+    QAction* jumpAct   = menu.addAction("Jump to page");
+    QAction* hiliteAct = menu.addAction("Highlight on PDF");
+
+    menu.addSeparator();
+
+    QAction* delAct = menu.addAction(multi
+        ? QString("Delete %1 items").arg(n)
+        : QString("Delete"));
+
+    QAction* picked = menu.exec(globalPos);
+    if (!picked) return;
+
+    if (picked == desigAct) {
+        onSetDesignationForSelected(ids);
+    } else if (picked == qtyAct) {
+        bool ok = false;
+        const int cur = clicked->qty();
+        const int v = QInputDialog::getInt(this,
+            multi ? QString("Set quantity for %1 items").arg(n) : QString("Set quantity"),
+            "Pieces (qty):", cur, 1, 9999, 1, &ok);
+        if (ok) onQtyChanged(itemId, cur, v);        // fans out via propertyEditTargets()
+    } else if (notesAct && picked == notesAct) {
+        bool ok = false;
+        const QString cur = clicked->notes();
+        const QString text = QInputDialog::getMultiLineText(this,
+            "Edit notes", "Notes:", cur, &ok);
+        if (ok) onNotesChanged(itemId, cur, text);
+    } else if (picked == moveAct) {
+        onMoveItemsToAssemblyRequested(ids);
+    } else if (picked == renameAsmAct) {
+        onRenameAssemblyRequested(asmId);
+    } else if (picked == asmQtyAct) {
+        onSetAssemblyQtyRequested(asmId);
+    } else if (picked == jumpAct) {
+        onJumpToItemRequested(itemId);
+    } else if (picked == hiliteAct) {
+        if (m_blueprintView) {
+            QSet<int> hs;
+            for (int id : ids) hs.insert(id);
+            m_blueprintView->highlightMeasurements(hs);
+        }
+    } else if (picked == delAct) {
+        onDeleteSelected(ids);
+    }
+}
+
+void MainWindow::onCanvasContextMenu(const QPointF& scenePos, const QPoint& globalPos)
+{
+    Q_UNUSED(scenePos);
+
+    // Build the menu straight from the real tool actions: they're checkable and
+    // in an exclusive group, so the active tool shows a checkmark and clicking
+    // one fires its existing slot (toolbar sync + per-tool designation swap).
+    QMenu menu(this);
+    if (m_noneToolAction)  menu.addAction(m_noneToolAction);   // Pan/Select
+    menu.addSeparator();
+    if (m_lineAction)      menu.addAction(m_lineAction);
+    if (m_polylineAction)  menu.addAction(m_polylineAction);
+    if (m_areaAction)      menu.addAction(m_areaAction);
+    if (m_rectangleAction) menu.addAction(m_rectangleAction);
+    if (m_countAction)     menu.addAction(m_countAction);
+    if (m_textAction)      menu.addAction(m_textAction);
+    menu.addSeparator();
+    if (m_calibrateAction) menu.addAction(m_calibrateAction);
+
+    menu.exec(globalPos);   // actions self-trigger; nothing to dispatch here
+}
+
 void MainWindow::onSetDesignationForSelected(const QList<int>& itemIds)
 {
     if (itemIds.isEmpty()) return;
@@ -2491,9 +2641,9 @@ void MainWindow::rememberShapeByType(const QString& designation)
     // Classify by the active DRAWING tool — reliable even for a free-typed count
     // type that isn't a stored shape.
     const Tool t = m_blueprintView ? m_blueprintView->currentTool() : Tool::None;
-    if (t == Tool::Count)                         { m_lastCountShape = designation;  return; }
-    if (t == Tool::Area || t == Tool::Rectangle)  { m_lastAreaShape = designation;   return; }
-    if (t == Tool::Line || t == Tool::Polyline)   { m_lastLinearShape = designation; return; }
+    if (t == Tool::Count)                                            { m_lastCountShape = designation;  return; }
+    if (t == Tool::Area || t == Tool::Rectangle || t == Tool::Deduct) { m_lastAreaShape = designation;   return; }
+    if (t == Tool::Line || t == Tool::Polyline)                      { m_lastLinearShape = designation; return; }
     // No drawing tool active (e.g. editing a selected item's designation in
     // Pan/Select): fall back to which list the designation belongs to.
     const QString d = designation.toUpper();

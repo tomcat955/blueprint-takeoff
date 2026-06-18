@@ -131,6 +131,7 @@ private slots:
     void onToolRectangle();
     void onToolText();
     void onToolCount();
+    void onToolDeduct();
 
     // Text annotation slots
     void onTextAnnotationChanged(const TextAnnotation& annotation);
@@ -142,6 +143,8 @@ private slots:
     void onLiveMeasurementChanged(double inches);
     void onItemSelected(int itemId);
     void onMeasurementClickedInView(int itemId, bool addToSelection);
+    void onMeasurementContextMenu(int itemId, const QPoint& globalPos);
+    void onCanvasContextMenu(const QPointF& scenePos, const QPoint& globalPos);
     void onToolCancelled();
     void onDimensionSuggested(const DimensionSuggestion& suggestion);
 
@@ -512,6 +515,7 @@ private:
     QAction* m_rectangleAction;
     QAction* m_textAction;  // Text annotation tool
     QAction* m_countAction = nullptr;  // Count tally tool
+    QAction* m_deductAction = nullptr; // Area deduction/cutout tool
     QActionGroup* m_toolGroup;
     
     // Toolbar dropdown menus

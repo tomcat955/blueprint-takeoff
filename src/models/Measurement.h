@@ -85,6 +85,11 @@ public:
     int shapeId() const;
     QString shapeLabel() const;
 
+    // Area deduction (cutout): true if this area SUBTRACTS from its designation's
+    // net SF rather than adding to it. Only meaningful for MeasurementType::Area.
+    bool isDeduction() const { return m_isDeduction; }
+    void setIsDeduction(bool d) { m_isDeduction = d; }
+
     // Setters - Basic
     void setId(int id);
     void setPageId(const QString& pageId);
@@ -160,6 +165,8 @@ private:
     // AISC Shape reference
     int m_shapeId;
     QString m_shapeLabel;
+
+    bool m_isDeduction = false;  // area cutout (subtracts from net SF)
 };
 
 #endif // MEASUREMENT_H

@@ -72,6 +72,12 @@ public:
     QString notes() const { return m_notes; }
     void setNotes(const QString& notes) { m_notes = notes; }
 
+    // Area deduction (cutout): true if this Area subtracts from its designation's
+    // net SF instead of adding. Area is stored POSITIVE; the sign is applied at
+    // aggregation. Only meaningful for kind == Area.
+    bool isDeduction() const { return m_isDeduction; }
+    void setIsDeduction(bool d) { m_isDeduction = d; }
+
     // Optional parent assembly (file-explorer folder). 0 = standalone.
     int assemblyId() const { return m_assemblyId; }
     void setAssemblyId(int id) { m_assemblyId = id > 0 ? id : 0; }
@@ -158,6 +164,7 @@ private:
     QString m_detectionBackend;        // "EMBEDDED" or "OCR" or empty
     LengthSource m_lengthSource = LengthSource::Measured;
     int m_assemblyId = 0;  // 0 = standalone (not in any assembly)
+    bool m_isDeduction = false;  // area cutout (subtracts from net SF)
 };
 
 #endif // TAKEOFFITEM_H

@@ -181,7 +181,8 @@ void ProjectDatabase::createSchema()
             qty INTEGER DEFAULT 1,
             shape_id INTEGER REFERENCES shapes(id),
             designation TEXT,
-            notes TEXT
+            notes TEXT,
+            is_deduction INTEGER NOT NULL DEFAULT 0
         )
     )");
 
@@ -222,6 +223,10 @@ void ProjectDatabase::createSchema()
     query.exec("ALTER TABLE takeoff_items ADD COLUMN ocr_confidence REAL DEFAULT 0");
     query.exec("ALTER TABLE takeoff_items ADD COLUMN length_source INTEGER DEFAULT 0");
     query.exec("ALTER TABLE takeoff_items ADD COLUMN detection_backend TEXT DEFAULT ''");
+
+    // Migration: area deduction / cutout flag (1 = subtracts from net SF).
+    // Fails harmlessly on DBs that already have the column.
+    query.exec("ALTER TABLE takeoff_items ADD COLUMN is_deduction INTEGER NOT NULL DEFAULT 0");
 
     // Migration: assemblies grouping
     query.exec(R"(
@@ -760,8 +765,8 @@ int ProjectDatabase::insertTakeoffItem(const TakeoffItem& item)
                                     measured_length_in, ocr_length_in, ocr_length_text,
                                     ocr_bbox_x, ocr_bbox_y, ocr_bbox_w, ocr_bbox_h,
                                     ocr_confidence, length_source, detection_backend,
-                                    assembly_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                    assembly_id, is_deduction)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     )");
 
     query.addBindValue(item.pageId());
@@ -790,6 +795,7 @@ int ProjectDatabase::insertTakeoffItem(const TakeoffItem& item)
     query.addBindValue(static_cast<int>(item.lengthSource()));
     query.addBindValue(item.detectionBackend());
     query.addBindValue(item.assemblyId() > 0 ? item.assemblyId() : QVariant());
+    query.addBindValue(item.isDeduction() ? 1 : 0);
 
     if (!query.exec()) {
         m_lastError = query.lastError().text();
@@ -811,7 +817,7 @@ bool ProjectDatabase::updateTakeoffItem(const TakeoffItem& item)
                                   measured_length_in = ?, ocr_length_in = ?, ocr_length_text = ?,
                                   ocr_bbox_x = ?, ocr_bbox_y = ?, ocr_bbox_w = ?, ocr_bbox_h = ?,
                                   ocr_confidence = ?, length_source = ?, detection_backend = ?,
-                                  assembly_id = ?
+                                  assembly_id = ?, is_deduction = ?
         WHERE id = ?
     )");
 
@@ -841,6 +847,7 @@ bool ProjectDatabase::updateTakeoffItem(const TakeoffItem& item)
     query.addBindValue(static_cast<int>(item.lengthSource()));
     query.addBindValue(item.detectionBackend());
     query.addBindValue(item.assemblyId() > 0 ? item.assemblyId() : QVariant());
+    query.addBindValue(item.isDeduction() ? 1 : 0);
     query.addBindValue(item.id());
 
     if (!query.exec()) {
@@ -908,6 +915,7 @@ TakeoffItem ProjectDatabase::getTakeoffItem(int itemId) const
         {
             const QVariant a = query.value("assembly_id");
             item.setAssemblyId(a.isNull() ? 0 : a.toInt());
+            item.setIsDeduction(query.value("is_deduction").toInt() != 0);
         }
     }
     return item;
@@ -958,6 +966,7 @@ QVector<TakeoffItem> ProjectDatabase::getTakeoffItemsForPage(const QString& page
         {
             const QVariant a = query.value("assembly_id");
             item.setAssemblyId(a.isNull() ? 0 : a.toInt());
+            item.setIsDeduction(query.value("is_deduction").toInt() != 0);
         }
             items.append(item);
         }
@@ -1008,6 +1017,7 @@ QVector<TakeoffItem> ProjectDatabase::getAllTakeoffItems() const
         {
             const QVariant a = query.value("assembly_id");
             item.setAssemblyId(a.isNull() ? 0 : a.toInt());
+            item.setIsDeduction(query.value("is_deduction").toInt() != 0);
         }
         items.append(item);
     }

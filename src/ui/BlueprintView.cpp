@@ -9,6 +9,7 @@
 #include <QWheelEvent>
 #include <QMouseEvent>
 #include <QKeyEvent>
+#include <QContextMenuEvent>
 #include <QInputDialog>
 #include <QGraphicsEllipseItem>
 #include <QPen>
@@ -2535,23 +2536,27 @@ void BlueprintView::mousePressEvent(QMouseEvent* event)
         // accumulates the open/closed chain; for Rectangle it shows leg A
         // (after click 2) — leg B and the closing edges are drawn at finish.
         else if ((m_currentTool == Tool::Polyline || m_currentTool == Tool::Area
+                  || m_currentTool == Tool::Deduct
                   || (m_currentTool == Tool::Rectangle && m_tempPoints.size() == 2))
                  && m_tempPoints.size() >= 2 && m_scene) {
+            // Deduct draws in red so a cutout never looks like gross area mid-draw.
+            const QColor segColor = (m_currentTool == Tool::Deduct)
+                ? QColor(200, 0, 0) : TEMP_COLOR;
             QPointF p1 = m_tempPoints[m_tempPoints.size() - 2];
             QPointF p2 = m_tempPoints[m_tempPoints.size() - 1];
             QGraphicsLineItem* line = m_scene->addLine(
                 p1.x(), p1.y(), p2.x(), p2.y(),
-                QPen(TEMP_COLOR, 2)
+                QPen(segColor, 2)
             );
             if (line) {
                 line->setZValue(99);
                 m_tempLines.append(line);
             }
 
-            // For Area, also draw a dashed "closing preview" line back to the
-            // first click so the user can see what the polygon will look like
-            // when they double-click. Updated each time a new vertex lands.
-            if (m_currentTool == Tool::Area && m_tempPoints.size() >= 3) {
+            // Area / Deduct: dashed "closing preview" back to the first click so
+            // the user sees the polygon shape before double-clicking to close.
+            if ((m_currentTool == Tool::Area || m_currentTool == Tool::Deduct)
+                && m_tempPoints.size() >= 3) {
                 QPointF first = m_tempPoints.first();
                 QPointF last  = m_tempPoints.last();
                 if (m_tempClosingPreview) {
@@ -2561,7 +2566,7 @@ void BlueprintView::mousePressEvent(QMouseEvent* event)
                 }
                 m_tempClosingPreview = m_scene->addLine(
                     last.x(), last.y(), first.x(), first.y(),
-                    QPen(TEMP_COLOR, 2, Qt::DashLine));
+                    QPen(segColor, 2, Qt::DashLine));
                 if (m_tempClosingPreview) {
                     m_tempClosingPreview->setZValue(98);
                 }
@@ -2581,6 +2586,68 @@ void BlueprintView::mousePressEvent(QMouseEvent* event)
         qWarning() << "[CRASH-GUARD] Unknown exception in mousePressEvent";
         CrashHandler::setLastAction("mousePressEvent UNKNOWN EXCEPTION");
     }
+}
+
+int BlueprintView::measurementIdAtScenePos(const QPointF& scenePos) const
+{
+    if (!m_scene) return -1;
+
+    // Count markers first: device-pixel distance against the stored marker point
+    // (constant-size dots can't be rect-hit-tested at arbitrary zoom). Counts sit
+    // on top. Mirrors the left-click hit-test in mousePressEvent.
+    {
+        const double scale = transform().m11();
+        const double sceneTol = (scale > 1e-6) ? (10.0 / scale) : 10.0;
+        int hitId = -1;
+        double bestD = sceneTol;
+        for (auto it = m_countPoints.cbegin(); it != m_countPoints.cend(); ++it) {
+            const double d = MathUtils::distance(scenePos, it.value());
+            if (d <= bestD) { bestD = d; hitId = it.key(); }
+        }
+        if (hitId >= 0) return hitId;
+    }
+
+    // Lines / polylines / areas: a 15px-tolerance rect intersected against the
+    // measurement graphics, skipping the background image and text highlights.
+    const double hitTolerance = 15.0;
+    const QRectF hitRect(scenePos.x() - hitTolerance, scenePos.y() - hitTolerance,
+                         hitTolerance * 2, hitTolerance * 2);
+    const QList<QGraphicsItem*> itemsAtPos =
+        m_scene->items(hitRect, Qt::IntersectsItemShape, Qt::DescendingOrder, transform());
+    for (QGraphicsItem* item : itemsAtPos) {
+        if (item == m_imageItem) continue;
+        if (m_textHighlightRects.contains(dynamic_cast<QGraphicsRectItem*>(item))) continue;
+        for (auto it = m_measurementGraphics.cbegin(); it != m_measurementGraphics.cend(); ++it) {
+            if (it.value().contains(item)) return it.key();
+        }
+    }
+    return -1;
+}
+
+void BlueprintView::contextMenuEvent(QContextMenuEvent* event)
+{
+    if (!event) return;
+    if (!m_scene || !isSceneSafe()) { QGraphicsView::contextMenuEvent(event); return; }
+
+    const QPointF scenePos = mapToScene(event->pos());
+    const int hitId = measurementIdAtScenePos(scenePos);
+    if (hitId >= 0) {
+        emit measurementContextMenuRequested(hitId, event->globalPos());
+        event->accept();
+        return;
+    }
+
+    // Empty paper: offer the tool menu in ANY tool mode so the user can switch
+    // tools (or return to Pan/Select) without hovering a part first. While a
+    // shape is half-drawn (vertices buffered) leave the event alone so the menu
+    // doesn't cover the in-progress draw — Esc still cancels it.
+    if (m_tempPoints.isEmpty()) {
+        emit canvasContextMenuRequested(scenePos, event->globalPos());
+        event->accept();
+        return;
+    }
+
+    QGraphicsView::contextMenuEvent(event);
 }
 
 void BlueprintView::mouseMoveEvent(QMouseEvent* event)
@@ -2735,7 +2802,8 @@ void BlueprintView::mouseDoubleClickEvent(QMouseEvent* event)
         return;
     }
 
-    if (event->button() == Qt::LeftButton && m_currentTool == Tool::Area) {
+    if (event->button() == Qt::LeftButton
+        && (m_currentTool == Tool::Area || m_currentTool == Tool::Deduct)) {
         // Close the polygon on double-click (need at least 3 vertices).
         if (m_tempPoints.size() >= 3) {
             finishAreaMeasurement();
@@ -2791,7 +2859,8 @@ void BlueprintView::updateTempDrawing(const QPointF& currentPos)
     // Area tool: build a filled polygon from the clicked vertices plus the
     // cursor as a virtual final vertex. This is the shape the user gets if
     // they double-click NOW. Updated every mouse move.
-    if (m_currentTool == Tool::Area && m_tempPoints.size() >= 2) {
+    if ((m_currentTool == Tool::Area || m_currentTool == Tool::Deduct)
+        && m_tempPoints.size() >= 2) {
         // Drop the leftover one-vertex rubber band so the filled preview
         // reads cleanly.
         if (m_rubberBand) {
@@ -2802,11 +2871,13 @@ void BlueprintView::updateTempDrawing(const QPointF& currentPos)
         QPolygonF poly;
         for (const QPointF& p : m_tempPoints) poly << p;
         poly << currentPos;
+        const bool deduct = (m_currentTool == Tool::Deduct);
+        const QPen prevPen(deduct ? QColor(200, 0, 0) : TEMP_COLOR, 2, Qt::DashLine);
+        const QBrush prevBrush = deduct
+            ? QBrush(QColor(200, 0, 0, 90), Qt::BDiagPattern)
+            : QBrush(QColor(0, 150, 0, 110));
         if (!m_tempAreaPolyPreview) {
-            m_tempAreaPolyPreview = m_scene->addPolygon(
-                poly,
-                QPen(TEMP_COLOR, 2, Qt::DashLine),
-                QBrush(QColor(0, 150, 0, 110)));
+            m_tempAreaPolyPreview = m_scene->addPolygon(poly, prevPen, prevBrush);
             if (m_tempAreaPolyPreview) m_tempAreaPolyPreview->setZValue(98);
         } else {
             m_tempAreaPolyPreview->setPolygon(poly);
@@ -3117,6 +3188,8 @@ void BlueprintView::finishAreaMeasurement()
 {
     CrashHandler::setLastAction("BlueprintView::finishAreaMeasurement");
     try {
+        // Capture BEFORE setTool(None) below flips m_currentTool.
+        const bool deduction = (m_currentTool == Tool::Deduct);
         // Drop consecutive duplicate vertices (the double-click that closes
         // the polygon emits two press events at the same point).
         QVector<QPointF> verts;
@@ -3152,9 +3225,21 @@ void BlueprintView::finishAreaMeasurement()
         const double pixelArea = std::abs(pixelArea2x) * 0.5;
         const double sqInches = pixelArea / (ppi * ppi);
 
+        // Reject a sub-1-sqft deduction as a mis-click — a stray tiny cutout
+        // would silently shave SF off the takeoff.
+        if (deduction && sqInches < 144.0) {
+            qWarning() << "Deduction under 1 sqft ignored as a likely mis-click";
+            clearTempDrawing();
+            m_tempPoints.clear();
+            setTool(Tool::None);
+            emit toolCancelled();
+            return;
+        }
+
         Measurement measurement(m_nextMeasurementId++,
                                 MeasurementType::Area,
                                 verts, sqInches);
+        measurement.setIsDeduction(deduction);
 
         clearTempDrawing();
         m_tempPoints.clear();
@@ -3281,12 +3366,33 @@ void BlueprintView::createMeasurementGraphics(const Measurement& measurement)
     if (isArea && points.size() >= 3) {
         QPolygonF poly;
         for (const QPointF& p : points) poly << p;
-        QColor fillColor = restColor;
-        fillColor.setAlpha(60);
-        auto* polyItem = m_scene->addPolygon(poly, QPen(restColor, 2), QBrush(fillColor));
-        if (polyItem) {
-            polyItem->setZValue(49);
-            items.append(polyItem);
+        if (measurement.isDeduction()) {
+            // Cutout: unmistakable red diagonal hatch + dashed red outline, drawn
+            // ABOVE gross areas (z50 vs 49) so clicking a nested hole selects the
+            // hole, plus a constant-size "−" badge at the polygon center.
+            auto* polyItem = m_scene->addPolygon(poly,
+                QPen(QColor(200, 0, 0), 2, Qt::DashLine),
+                QBrush(QColor(200, 0, 0, 70), Qt::BDiagPattern));
+            if (polyItem) {
+                polyItem->setZValue(50);
+                items.append(polyItem);
+            }
+            auto* badge = new QGraphicsSimpleTextItem(QStringLiteral("−"));  // minus sign
+            QFont bf = badge->font(); bf.setBold(true); bf.setPointSizeF(13); badge->setFont(bf);
+            badge->setBrush(QBrush(QColor(200, 0, 0)));
+            badge->setFlag(QGraphicsItem::ItemIgnoresTransformations, true);
+            badge->setZValue(52);
+            badge->setPos(poly.boundingRect().center());
+            m_scene->addItem(badge);
+            items.append(badge);
+        } else {
+            QColor fillColor = restColor;
+            fillColor.setAlpha(60);
+            auto* polyItem = m_scene->addPolygon(poly, QPen(restColor, 2), QBrush(fillColor));
+            if (polyItem) {
+                polyItem->setZValue(49);
+                items.append(polyItem);
+            }
         }
     } else {
         // Draw lines between points (Line / Polyline)

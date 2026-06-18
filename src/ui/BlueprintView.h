@@ -47,7 +47,8 @@ enum class Tool
     Area,       // Area (closed polygon) measurement tool
     Rectangle,  // Rectangle area (two-click, axis-aligned)
     Text,       // Text annotation tool
-    Count       // Count tool (single-click tally markers)
+    Count,      // Count tool (single-click tally markers)
+    Deduct      // Area deduction/cutout (draws like Area; subtracts net SF)
 };
 
 /**
@@ -572,6 +573,21 @@ signals:
     void measurementClicked(int measurementId, bool addToSelection);
 
     /**
+     * @brief Right-click over a measurement: request its context menu.
+     * @param measurementId The part under the cursor
+     * @param globalPos Screen position to pop the menu at
+     */
+    void measurementContextMenuRequested(int measurementId, const QPoint& globalPos);
+
+    /**
+     * @brief Right-click over empty paper (Pan/Select mode): request the
+     *        canvas context menu.
+     * @param scenePos The clicked point in scene coordinates
+     * @param globalPos Screen position to pop the menu at
+     */
+    void canvasContextMenuRequested(const QPointF& scenePos, const QPoint& globalPos);
+
+    /**
      * @brief Emitted when a dimension suggestion is found near a snap point.
      * @param suggestion The best dimension suggestion
      */
@@ -610,6 +626,7 @@ signals:
 protected:
     void wheelEvent(QWheelEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
+    void contextMenuEvent(QContextMenuEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
@@ -617,6 +634,11 @@ protected:
 
 private:
     void setupScene();
+
+    /// Hit-test a scene position to the measurement under it, or -1 if none.
+    /// Mirrors the left-click hit-test in mousePressEvent (count markers first,
+    /// then line/area graphics) so a right-click targets the same part.
+    int measurementIdAtScenePos(const QPointF& scenePos) const;
     void cancelCurrentTool();
     void updateTempDrawing(const QPointF& currentPos);
     void clearTempDrawing();

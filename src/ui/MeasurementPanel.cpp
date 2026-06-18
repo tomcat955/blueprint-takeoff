@@ -509,6 +509,22 @@ void MeasurementPanel::removeMeasurement(int measurementId)
 {
     QTreeWidgetItem* node = findItemNode(measurementId);
     if (!node) return;
+
+    // Block the tree's signals while we structurally remove the node. The node
+    // being deleted is usually the current/selected row, so taking + deleting it
+    // makes QTreeWidget emit itemSelectionChanged *in the middle of Qt's row
+    // removal*. That fires onSelectionChanged -> the cross-view selection mirror
+    // (this panel -> QuoteDock::setAssemblyFilter rebuilds the quote tree ->
+    // quoteRowItemsSelected -> back into selectItemsById), which re-enters and
+    // mutates THIS tree's selection before Qt has finished unwinding the removal.
+    // That reentrancy corrupts the selection/anchor state and ends up selecting
+    // every row after the deleted one. The multi-delete path (refreshTree)
+    // already blocks signals for the same reason. The caller
+    // (MainWindow::removeTakeoffItemInternal) explicitly clears the properties
+    // panel, the selected-item id, the delete-action state, and refreshes the
+    // quote summary after this returns, so suppressing the transient selection
+    // signal here loses nothing.
+    QSignalBlocker blocker(m_tree);
     if (QTreeWidgetItem* parent = node->parent()) {
         const int idx = parent->indexOfChild(node);
         if (idx >= 0) parent->takeChild(idx);
